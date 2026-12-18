@@ -1,6 +1,6 @@
 {
-  "name": "link",
-  "short_name": "link",
+  "name": "لينكات",
+  "short_name": "لينكات",
   "description": "احفظ لينكاتك وطلّع QR من أي لينك",
   "start_url": "./",
   "display": "standalone",

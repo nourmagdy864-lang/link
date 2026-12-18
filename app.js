@@ -10,9 +10,30 @@
   const state = { links: [] };
 
   /* ---------------- storage ---------------- */
+  // His own work, every address checked live before shipping. Fresh install only.
+  const SEED = [
+    { title: 'عيادة بريق للأسنان — ديمو', url: 'https://bariq-dental-demo.surge.sh' },
+    { title: 'مطعم نار — منيو سموحة', url: 'https://nar-smouha.surge.sh' },
+    { title: 'عيادة سمايل كير — ديمو', url: 'https://smile-care-demo-eg.surge.sh' },
+    { title: 'مطبخ لينجويني — جولة 3D', url: 'https://nourmagdy864-lang.github.io/zorg-os/tour/linguini/' },
+    { title: 'موقع ZORG ميديا', url: 'https://nourmagdy864-lang.github.io/zorg-site/' },
+    { title: 'بورتفوليو ZORG', url: 'https://nourmagdy864-lang.github.io/zorg-portfolio/' },
+    { title: 'ZORG OS — المكتب الافتراضي', url: 'https://nourmagdy864-lang.github.io/zorg-os/' }
+  ];
+
   function load() {
+    const stored = localStorage.getItem(KEY);
+    if (stored === null) {
+      state.links = SEED.map((s, i) => ({
+        id: uid(), url: s.url, host: hostOf(s.url), title: s.title, locked: true,
+        image: '', icon: '', desc: '', site: '',
+        ts: Date.now() - i * 60000, status: 'loading', tries: 0
+      }));
+      persist();
+      return;
+    }
     try {
-      const raw = JSON.parse(localStorage.getItem(KEY) || '[]');
+      const raw = JSON.parse(stored || '[]');
       state.links = Array.isArray(raw) ? raw.filter(l => l && l.url) : [];
     } catch { state.links = []; }
   }
@@ -37,6 +58,17 @@
     try { const p = new URL(u); if (!/^https?:$/.test(p.protocol)) return null; return p.href; }
     catch { return null; }
   }
+  const MULTI = ['github.io','surge.sh','netlify.app','vercel.app','pages.dev','web.app','firebaseapp.com','blogspot.com','herokuapp.com','onrender.com','glitch.me','wixsite.com','co.uk','com.au','com.br'];
+  function shortHost(host) {
+    const h = String(host || '').replace(/^www\./, '');
+    for (const s of MULTI) {
+      if (h === s) return s;
+      if (h.endsWith('.' + s)) return h.slice(0, -(s.length + 1));
+    }
+    const p = h.split('.');
+    return p.length > 1 ? p[0] : h;
+  }
+  function canon(u) { return String(u || '').replace(/\/+$/, '').toLowerCase(); }
   function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } }
   function safeUrl(u) { try { const p = new URL(u); return /^https?:$/.test(p.protocol) ? p.href : ''; } catch { return ''; } }
 
@@ -76,7 +108,8 @@
   /* metadata comes from a public metadata service (static host, no server of ours) */
   async function fetchMetaClient(url) {
     const enc = encodeURIComponent(url);
-    const call = async () => {
+
+    const microlink = async () => {
       const r = await fetch('https://api.microlink.io/?url=' + enc + '&meta=true', { signal: AbortSignal.timeout(13000) });
       const j = await r.json();
       if (!j || j.status !== 'success' || !j.data) throw 0;
@@ -90,13 +123,26 @@
         siteName: d.publisher || ''
       };
     };
-    try {
-      const m = await spaced(call);
-      if (m && (m.image || m.title)) return m;
-    } catch {
-      await wait(2200);
-      const m = await spaced(call).catch(() => null);
-      if (m && (m.image || m.title)) return m;
+
+    const jina = async () => {
+      const r = await fetch('https://r.jina.ai/' + url, { signal: AbortSignal.timeout(14000) });
+      if (!r.ok) throw 0;
+      const t = await r.text();
+      const m = t.match(/^Title:\s*(.+)$/m);
+      const d = t.match(/^Description:\s*(.+)$/m);
+      return {
+        ok: true, url, finalUrl: url,
+        title: m ? m[1].trim() : '',
+        description: d ? d[1].trim() : '',
+        image: '', icon: '', siteName: ''
+      };
+    };
+
+    for (const t of [microlink, microlink, jina]) {
+      try {
+        const m = await spaced(t);
+        if (m && (m.image || m.title)) return m;
+      } catch {}
     }
     throw new Error('no metadata');
   }
@@ -105,15 +151,17 @@
     link.status = 'loading';
     try {
       const m = await fetchMeta(link.url);
-      link.title = (m.title || '').trim() || hostOf(link.url);
+      if (!link.locked) link.title = (m.title || '').trim() || hostOf(link.url);
       link.image = m.image ? safeUrl(m.image) : '';
       link.icon = m.icon ? safeUrl(m.icon) : '';
       link.desc = (m.description || '').trim();
       link.site = (m.siteName || '').trim();
       link.status = 'ready';
+      link.tries = 0;
     } catch {
       link.title = link.title || hostOf(link.url);
-      link.status = 'ready';
+      link.status = 'partial';
+      link.tries = (link.tries || 0) + 1;
     }
     persist(); paint(link.id);
   }
@@ -122,7 +170,7 @@
   function addLink(raw) {
     const url = extractUrl(raw);
     if (!url) { toast('مفيش لينك واضح في اللي كتبته'); return null; }
-    const dup = state.links.find(l => l.url === url);
+    const dup = state.links.find(l => canon(l.url) === canon(url));
     if (dup) { toast('اللينك ده محفوظ عندك أصلاً'); paint(dup.id, true); return dup; }
 
     const link = {
@@ -140,13 +188,19 @@
 
   function visible() {
     const q = query.trim().toLowerCase();
-    if (!q) return state.links;
-    return state.links.filter(l =>
-      (l.title + ' ' + l.host + ' ' + l.url + ' ' + (l.site || '')).toLowerCase().includes(q));
+    if (q) {
+      return state.links
+        .filter(l => (l.title + ' ' + l.host + ' ' + l.url + ' ' + (l.site || '')).toLowerCase().includes(q))
+        .sort((a, b) => b.ts - a.ts);
+    }
+    const pinned = state.links.filter(l => l.pinned).sort((a, b) => (a.pinAt || 0) - (b.pinAt || 0));
+    const rest = state.links.filter(l => !l.pinned).sort((a, b) => b.ts - a.ts);
+    return [...pinned, ...rest];
   }
 
   const QR_SVG = '<svg viewBox="0 0 24 24" fill="none"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1.4" stroke="currentColor" stroke-width="1.7"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1.4" stroke="currentColor" stroke-width="1.7"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1.4" stroke="currentColor" stroke-width="1.7"/><path d="M14 14h3v3h-3zM19.5 19.5h1v1h-1z" fill="currentColor"/></svg>';
   const EXT_SVG = '<svg viewBox="0 0 24 24" fill="none"><path d="M14 5h5v5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M19 5l-7.5 7.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M18 14.5V18a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 18V7.5A1.5 1.5 0 0 1 6 6h3.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+  const PIN_SVG = '<svg viewBox="0 0 24 24" fill="none"><path d="M14.6 3.4l6 6-2.2.7-3.4 3.4.4 3.3-1.4 1.4-4.3-4.3-4.9 4.9-1-1 4.9-4.9-4.3-4.3 1.4-1.4 3.3.4L13.9 5.6l.7-2.2z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
   const DEL_SVG = '<svg viewBox="0 0 24 24" fill="none"><path d="M5 7h14M10 7V5.5A1.5 1.5 0 0 1 11.5 4h1A1.5 1.5 0 0 1 14 5.5V7M7 7l.8 11.2A1.8 1.8 0 0 0 9.6 20h4.8a1.8 1.8 0 0 0 1.8-1.8L17 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
   function cardNode(l) {
@@ -154,6 +208,7 @@
     el.className = 'card' + (l.status === 'loading' ? ' loading' : '');
     el.dataset.id = l.id;
     el.innerHTML = `
+      <button class="pin" type="button" aria-label="ثبّت اللينك" title="ثبّت فوق">${PIN_SVG}</button>
       <a class="cover" href="${escapeAttr(safeUrl(l.url))}" target="_blank" rel="noopener noreferrer">
         <img class="shot" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">
         <div class="cover-fb">
@@ -180,13 +235,16 @@
 
   function fillCard(el, l) {
     el.classList.toggle('loading', l.status === 'loading');
-    const ttl = l.title || l.host;
+    const sh = shortHost(l.host);
+    const ttl = (l.title || '').trim() || sh || 'لينك';
     const tEl = $('.title', el);
     tEl.textContent = ttl;
-    tEl.classList.toggle('title-dup', ttl === l.host);
+    const named = ttl !== sh && ttl !== l.host;
+    el.classList.toggle('named', named);
+    tEl.classList.toggle('title-dup', !named);
     $('.time', el).textContent = timeAgo(l.ts);
-    $('.host-sm', el).textContent = l.host;
-    $('.fb-host', el).textContent = l.host;
+    $('.host-sm', el).textContent = shortHost(l.host);
+    $('.fb-host', el).textContent = shortHost(l.host);
     $('.mono-l', el).textContent = (l.host || '?').charAt(0).toUpperCase();
 
     const shot = $('.shot', el);
@@ -223,12 +281,16 @@
     }
 
     el.classList.toggle('noimg', !l.image);
+    el.classList.toggle('pinned', !!l.pinned);
+    const pinBtn = $('.pin', el);
+    pinBtn.title = l.pinned ? 'شيل التثبيت' : 'ثبّت فوق';
+    pinBtn.setAttribute('aria-label', pinBtn.title);
     $('.mono2', el).textContent = (l.host || '?').charAt(0).toUpperCase();
-    $('.host2', el).textContent = l.host;
+    $('.host2', el).textContent = shortHost(l.host);
 
     const chipImg = $('.chip img', el);
     const chipTxt = $('.chip span', el);
-    chipTxt.textContent = l.host;
+    chipTxt.textContent = shortHost(l.host);
     if (l.icon) {
       chipImg.style.display = '';
       if (chipImg.getAttribute('src') !== l.icon) {
@@ -250,25 +312,49 @@
     }
   }
 
-  function render() {
-    const grid = $('#grid');
-    const items = visible();
+  function matches(l, q) {
+    return (l.title + ' ' + l.host + ' ' + l.url + ' ' + (l.site || '')).toLowerCase().includes(q);
+  }
 
-    $$('.card', grid).forEach(node => {
+  function paintList(container, items) {
+    $$('.card', container).forEach(node => {
       if (!items.some(l => l.id === node.dataset.id)) node.remove();
     });
-
     items.forEach((l, i) => {
-      let node = $(`.card[data-id="${l.id}"]`, grid);
+      let node = $(`.card[data-id="${l.id}"]`, container);
       if (!node) { node = cardNode(l); node.classList.add('in'); }
       fillCard(node, l);
-      if (grid.children[i] !== node) grid.insertBefore(node, grid.children[i] || null);
+      if (container.children[i] !== node) container.insertBefore(node, container.children[i] || null);
+    });
+  }
+
+  function render() {
+    const q = query.trim().toLowerCase();
+
+    let gridItems, bandItems;
+    if (q) {
+      gridItems = state.links.filter(l => matches(l, q)).sort((a, b) => b.ts - a.ts);
+      bandItems = [];
+    } else {
+      bandItems = state.links.filter(l => l.pinned).sort((a, b) => (a.pinAt || 0) - (b.pinAt || 0));
+      gridItems = state.links.filter(l => !l.pinned).sort((a, b) => b.ts - a.ts);
+    }
+
+    $('#pins').hidden = bandItems.length === 0;
+    paintList($('#pinsTrack'), bandItems);
+    paintList($('#grid'), gridItems);
+
+    const track = $('#pinsTrack');
+    requestAnimationFrame(() => {
+      const over = track.scrollWidth - track.clientWidth > 6;
+      $('#pins').classList.toggle('scrolls', over);
     });
 
     $('#count').textContent = state.links.length;
-    $('#empty').hidden = items.length > 0;
+    const shown = gridItems.length + bandItems.length;
+    $('#empty').hidden = shown > 0;
     $('#searchWrap').hidden = state.links.length < 4;
-    if (items.length === 0 && state.links.length > 0) {
+    if (shown === 0 && state.links.length > 0) {
       $('#empty').querySelector('h3').textContent = 'مفيش نتيجة للبحث';
       $('#empty').querySelector('p').textContent = 'جرّب كلمة تانية.';
     } else {
@@ -335,7 +421,7 @@
     ctx.textAlign = 'center';
     ctx.fillStyle = '#F4F5F6';
     ctx.font = '600 58px "IBM Plex Sans Arabic", sans-serif';
-    ctx.fillText('link', W / 2, 120);
+    ctx.fillText('links', W / 2, 120);
     ctx.fillStyle = '#FF6A2B';
     ctx.beginPath(); ctx.arc(W / 2 + 78, 100, 7, 0, Math.PI * 2); ctx.fill();
 
@@ -376,13 +462,13 @@
 
     ctx.fillStyle = '#3F4449';
     ctx.font = '400 22px "IBM Plex Sans Arabic", sans-serif';
-    ctx.fillText('link · ZORG', W / 2, H - 52);
+    ctx.fillText('links · ZORG', W / 2, H - 52);
 
     cv.toBlob(blob => {
       if (!blob) { toast('مش عارف أنزّل الصورة، جرّب تاني'); return; }
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = 'link-qr-' + (host || 'code') + '.png';
+      a.download = 'links-qr-' + (host || 'code') + '.png';
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
       toast('الصورة اتنزلت');
@@ -426,6 +512,92 @@
     drawQr($('#qrCanvas'), url, size);
   }
 
+  /* ---------------- clipboard ---------------- */
+  async function readClip() {
+    try {
+      if (!navigator.clipboard || !navigator.clipboard.readText) return '';
+      const t = await navigator.clipboard.readText();
+      return String(t || '').trim();
+    } catch { return ''; }
+  }
+
+  function offerClipboard(text) {
+    const url = extractUrl(text);
+    if (!url) return false;
+    if (state.links.some(l => canon(l.url) === canon(url))) return false;
+    const box = $('#suggest');
+    if (!box.hidden) return false;
+    $('.sg-host', box).textContent = hostOf(url);
+    box.dataset.url = url;
+    box.hidden = false;
+    return true;
+  }
+
+  /* ---------------- export / import ---------------- */
+  function stamp() {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function save(name, text, type) {
+    const blob = new Blob([text], { type });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+  function exportJson() {
+    const payload = {
+      app: 'links', version: 1, exportedAt: new Date().toISOString(),
+      links: state.links.map(l => ({ url: l.url, title: l.title, image: l.image, icon: l.icon, desc: l.desc, site: l.site, ts: l.ts, pinned: !!l.pinned, pinAt: l.pinAt || 0 }))
+    };
+    save('links-' + stamp() + '.json', JSON.stringify(payload, null, 2), 'application/json');
+    toast('النسخة اتنزلت');
+  }
+  function exportTxt() {
+    save('links-' + stamp() + '.txt', state.links.map(l => l.url).join('\n'), 'text/plain');
+    toast('قائمة اللينكات اتنزلت');
+  }
+
+  async function importFile(file) {
+    let text = '';
+    try { text = await file.text(); } catch { toast('مش عارف أقرا الملف'); return; }
+    let incoming = [];
+    try {
+      const j = JSON.parse(text);
+      const arr = Array.isArray(j) ? j : (j && Array.isArray(j.links) ? j.links : null);
+      if (arr) incoming = arr.map(x => (typeof x === 'string' ? { url: x } : x)).filter(x => x && x.url);
+    } catch {
+      incoming = text.split(/\s+/).filter(x => /^https?:\/\//i.test(x)).map(u => ({ url: u }));
+    }
+    if (!incoming.length) { toast('الملف مفيهوش لينكات'); return; }
+
+    let added = 0;
+    for (const raw of incoming) {
+      const url = extractUrl(raw.url);
+      if (!url) continue;
+      const dup = state.links.find(l => canon(l.url) === canon(url));
+      if (dup) {
+        if (!dup.title && raw.title) dup.title = raw.title;
+        if (!dup.image && raw.image) dup.image = safeUrl(raw.image);
+        continue;
+      }
+      state.links.push({
+        id: uid(), url, host: hostOf(url),
+        title: raw.title || '', image: raw.image ? safeUrl(raw.image) : '',
+        icon: raw.icon || '', desc: raw.desc || '', site: raw.site || '',
+        ts: Number(raw.ts) || Date.now(),
+        pinned: !!raw.pinned, pinAt: Number(raw.pinAt) || 0,
+        status: (raw.title || raw.image) ? 'ready' : 'loading'
+      });
+      added++;
+    }
+    state.links.sort((a, b) => b.ts - a.ts);
+    persist(); render();
+    state.links.filter(l => l.status === 'loading').forEach(resolve);
+    toast(added ? `تم استيراد ${added} لينك` : 'اللينكات دي موجودة عندك بالفعل');
+  }
+
   /* ---------------- events ---------------- */
   function setView(v) {
     $$('.tab').forEach(t => {
@@ -464,14 +636,53 @@
 
     $('#search').addEventListener('input', e => { query = e.target.value; render(); });
 
-    $('#grid').addEventListener('click', e => {
+    $('#pasteBtn').addEventListener('click', async () => {
+      const text = await readClip();
+      const url = extractUrl(text);
+      if (url) { addLink(url); $('#urlInput').value = ''; }
+      else $('#urlInput').focus({ preventScroll: true });
+    });
+
+    $('#sgAdd').addEventListener('click', () => {
+      const url = $('#suggest').dataset.url;
+      $('#suggest').hidden = true;
+      if (url) addLink(url);
+    });
+    $('#sgX').addEventListener('click', () => { $('#suggest').hidden = true; });
+
+    $('#menuBtn').addEventListener('click', e => {
+      e.stopPropagation();
+      $('#menu').hidden = !$('#menu').hidden;
+    });
+    document.addEventListener('click', e => {
+      if (!e.target.closest('.listtools')) $('#menu').hidden = true;
+    });
+    $('#menu').addEventListener('click', e => {
+      const btn = e.target.closest('[data-act]');
+      if (!btn) return;
+      $('#menu').hidden = true;
+      const act = btn.dataset.act;
+      if (act === 'export-json') exportJson();
+      if (act === 'export-txt') exportTxt();
+      if (act === 'import') $('#fileInput').click();
+    });
+    $('#fileInput').addEventListener('change', e => {
+      const f = e.target.files && e.target.files[0];
+      if (f) importFile(f);
+      e.target.value = '';
+    });
+
+    const onCardClick = e => {
       const card = e.target.closest('.card');
       if (!card) return;
       const link = state.links.find(l => l.id === card.dataset.id);
       if (!link) return;
+      if (e.target.closest('.pin')) { togglePin(link.id); return; }
       if (e.target.closest('.btn-qr')) { openSheet(link); return; }
       if (e.target.closest('.del')) { removeLink(link.id); return; }
-    });
+    };
+    $('#grid').addEventListener('click', onCardClick);
+    $('#pinsTrack').addEventListener('click', onCardClick);
 
     $('#sheet').addEventListener('click', e => {
       if (e.target.dataset.close) closeSheet();
@@ -494,6 +705,15 @@
       try { document.execCommand('copy'); done(); } catch { toast('مش عارف أنسخ'); }
       ta.remove();
     }
+  }
+
+  function togglePin(id) {
+    const l = state.links.find(x => x.id === id);
+    if (!l) return;
+    l.pinned = !l.pinned;
+    l.pinAt = l.pinned ? Date.now() : 0;
+    persist(); render();
+    toast(l.pinned ? 'اللينك اتثبّت فوق' : 'اللينك رجع مكانه');
   }
 
   function removeLink(id) {
@@ -520,7 +740,13 @@
     });
   }, 60000);
 
+  // one clipboard read per open, never on a timer, silent on refusal
+  setTimeout(() => { readClip().then(offerClipboard).catch(() => {}); }, 800);
+
   window.addEventListener('load', () => {
-    state.links.filter(l => l.status === 'loading').forEach(l => resolve(l));
+    const todo = state.links
+      .filter(l => l.status === 'loading' || (!l.image && (l.tries || 0) < 4))
+      .slice(0, 6);
+    todo.forEach(l => { l.tries = (l.tries || 0) + 1; resolve(l); });
   });
 })();

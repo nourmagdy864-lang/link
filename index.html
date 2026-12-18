@@ -3,13 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>link — لينكاتك في مكان واحد</title>
+<title>لينكات — لينكاتك في مكان واحد</title>
 <meta name="theme-color" content="#0A0A0B">
 <meta name="description" content="احفظ لينكاتك، شوف صورة كل موقع، وطلّع QR من أي لينك.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="لينكات">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -21,12 +22,12 @@
 <div class="grain" aria-hidden="true"></div>
 
 <header class="top">
-  <a class="brand" href="./" aria-label="link">
+  <a class="brand" href="./" aria-label="لينكات">
     <svg class="mark" viewBox="0 0 32 32" fill="none" aria-hidden="true">
       <path d="M13.2 18.8a4.6 4.6 0 0 0 6.5 0l4.1-4.1a4.6 4.6 0 0 0-6.5-6.5l-1.6 1.6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
       <path d="M18.8 13.2a4.6 4.6 0 0 0-6.5 0l-4.1 4.1a4.6 4.6 0 0 0 6.5 6.5l1.6-1.6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
     </svg>
-    <span class="word">link</span>
+    <span class="word">links</span>
   </a>
 
   <nav class="tabs" role="tablist" aria-label="الأقسام">
@@ -49,17 +50,43 @@
         <path d="M14 10.1a4 4 0 0 0-5.7 0l-2.6 2.6a4 4 0 0 0 5.7 5.7l1-1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
       </svg>
       <input id="urlInput" type="text" inputmode="url" placeholder="الصق اللينك هنا…" aria-label="اللينك" spellcheck="false">
+      <button type="button" class="paste-btn" id="pasteBtn" aria-label="أضف من الكليبورد" title="أضف اللي نسخته">
+        <svg viewBox="0 0 24 24" fill="none"><rect x="8" y="4.5" width="8" height="3" rx="1.2" stroke="currentColor" stroke-width="1.7"/><path d="M9 6H6.8A1.8 1.8 0 0 0 5 7.8v11.4A1.8 1.8 0 0 0 6.8 21h10.4a1.8 1.8 0 0 0 1.8-1.8V7.8A1.8 1.8 0 0 0 17.2 6H15" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      </button>
       <button type="submit" id="addBtn">أضف</button>
     </form>
 
     <div class="listhead">
       <h2>لينكاتك <span class="count" id="count">0</span></h2>
+      <div class="listtools">
+        <button class="icon-btn" id="menuBtn" type="button" aria-label="المزيد" title="تصدير واستيراد">
+          <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="5.5" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="18.5" r="1.6" fill="currentColor"/></svg>
+        </button>
+        <div class="menu" id="menu" hidden>
+          <button type="button" data-act="export-json">تصدير نسخة (JSON)</button>
+          <button type="button" data-act="export-txt">تصدير قائمة لينكات (TXT)</button>
+          <button type="button" data-act="import">استيراد ملف</button>
+        </div>
+      </div>
       <label class="search" id="searchWrap" hidden>
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         <input id="search" placeholder="دوّر في لينكاتك…" aria-label="بحث">
       </label>
     </div>
 
+    <div class="suggest" id="suggest" hidden>
+      <span class="sg-ic">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M10 13.9a4 4 0 0 0 5.7 0l2.6-2.6a4 4 0 0 0-5.7-5.7l-1 1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M14 10.1a4 4 0 0 0-5.7 0l-2.6 2.6a4 4 0 0 0 5.7 5.7l1-1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </span>
+      <span class="sg-txt"><b>اللينك اللي نسخته</b><i class="sg-host"></i></span>
+      <button type="button" class="sg-add" id="sgAdd">أضف</button>
+      <button type="button" class="sg-x" id="sgX" aria-label="اقفل">×</button>
+    </div>
+    <input type="file" id="fileInput" accept=".json,.txt,application/json,text/plain" hidden>
+    <div class="pins" id="pins" hidden>
+      <div class="pins-label"><svg viewBox="0 0 24 24" fill="none"><path d="M14.6 3.4l6 6-2.2.7-3.4 3.4.4 3.3-1.4 1.4-4.3-4.3-4.9 4.9-1-1 4.9-4.9-4.3-4.3 1.4-1.4 3.3.4L13.9 5.6l.7-2.2z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>مثبتة</div>
+      <div class="pins-track" id="pinsTrack"></div>
+    </div>
     <div class="grid" id="grid"></div>
 
     <div class="empty" id="empty">
@@ -119,7 +146,7 @@
   </section>
 </main>
 
-<footer class="foot">link · أداة من <span>ZORG</span></footer>
+<footer class="foot">links · أداة من <span>ZORG</span></footer>
 
 <!-- ============ sheet ============ -->
 <div class="sheet" id="sheet" hidden>
