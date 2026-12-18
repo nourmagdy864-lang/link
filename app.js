@@ -473,6 +473,7 @@
   const QR_SVG = '<svg viewBox="0 0 24 24" fill="none"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1.4" stroke="currentColor" stroke-width="1.7"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1.4" stroke="currentColor" stroke-width="1.7"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1.4" stroke="currentColor" stroke-width="1.7"/><path d="M14 14h3v3h-3zM19.5 19.5h1v1h-1z" fill="currentColor"/></svg>';
   const EXT_SVG = '<svg viewBox="0 0 24 24" fill="none"><path d="M14 5h5v5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M19 5l-7.5 7.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M18 14.5V18a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 18V7.5A1.5 1.5 0 0 1 6 6h3.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
   const PIN_SVG = '<svg viewBox="0 0 24 24" fill="none"><path d="M14.6 3.4l6 6-2.2.7-3.4 3.4.4 3.3-1.4 1.4-4.3-4.3-4.9 4.9-1-1 4.9-4.9-4.3-4.3 1.4-1.4 3.3.4L13.9 5.6l.7-2.2z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+  const COPY_SVG = '<svg viewBox="0 0 24 24" fill="none"><rect x="8.5" y="8.5" width="11" height="11" rx="2.4" stroke="currentColor" stroke-width="1.7"/><path d="M15.5 5.5A2 2 0 0 0 13.6 4H6.4A2.4 2.4 0 0 0 4 6.4v7.2a2 2 0 0 0 1.5 1.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
   const DEL_SVG = '<svg viewBox="0 0 24 24" fill="none"><path d="M5 7h14M10 7V5.5A1.5 1.5 0 0 1 11.5 4h1A1.5 1.5 0 0 1 14 5.5V7M7 7l.8 11.2A1.8 1.8 0 0 0 9.6 20h4.8a1.8 1.8 0 0 0 1.8-1.8L17 7" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
   function cardNode(l) {
@@ -506,6 +507,7 @@
         <div class="acts">
           <button class="btn-qr" type="button">${QR_SVG}<span>QR</span></button>
           <span class="spacer"></span>
+          <button class="icon-btn copy" type="button" title="انسخ اللينك" aria-label="انسخ اللينك">${COPY_SVG}</button>
           <a class="icon-btn open" href="${escapeAttr(safeUrl(l.url))}" target="_blank" rel="noopener noreferrer" title="افتح">${EXT_SVG}</a>
           <button class="icon-btn del" type="button" title="حذف">${DEL_SVG}</button>
         </div>
@@ -981,6 +983,7 @@
       if (!link) return;
       if (e.target.closest('.pin')) { togglePin(link.id); return; }
       if (e.target.closest('.btn-qr')) { openSheet(link); return; }
+      if (e.target.closest('.copy')) { copy(link.url); return; }
       if (e.target.closest('.del')) { removeLink(link.id); return; }
     };
     $('#grid').addEventListener('click', onCardClick);
@@ -994,19 +997,35 @@
     $('#sheetCopy').addEventListener('click', () => sheetLink && copy(sheetLink.url));
   }
 
+  // one copy path for the whole app: the async clipboard first, the old execCommand path when
+  // the api is missing, refused, or never answers at all - and a message either way, never silence
   function copy(text) {
-    if (!text) return;
-    const done = () => toast('اللينك اتنسخ');
-    if (navigator.clipboard && window.isSecureContext) {
-      navigator.clipboard.writeText(text).then(done).catch(fallback);
-    } else fallback();
-    function fallback() {
+    if (!text) { toast('مفيش لينك أنسخه'); return; }
+    let finished = false;
+    const done = () => { if (finished) return; finished = true; toast('اللينك اتنسخ'); };
+    const legacy = () => {
+      if (finished) return;
       const ta = document.createElement('textarea');
-      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
-      document.body.appendChild(ta); ta.select();
-      try { document.execCommand('copy'); done(); } catch { toast('مش عارف أنسخ'); }
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-1000px';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { ta.setSelectionRange(0, ta.value.length); } catch (e) {}
+      let copied = false;
+      try { copied = document.execCommand('copy'); } catch (e) { copied = false; }
       ta.remove();
-    }
+      if (copied) done(); else { finished = true; toast('مش عارف أنسخ اللينك ده'); }
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+      const timer = setTimeout(legacy, 1200);   // an api that neither resolves nor rejects must not hang
+      navigator.clipboard.writeText(text).then(
+        function () { clearTimeout(timer); done(); },
+        function () { clearTimeout(timer); legacy(); }
+      );
+    } else legacy();
   }
 
   function togglePin(id) {
