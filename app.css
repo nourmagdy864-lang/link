@@ -478,3 +478,136 @@ main{position:relative;z-index:2;width:100%;max-width:1180px;margin:0 auto;paddi
 @media (prefers-reduced-motion:reduce){
   *{animation-duration:.01ms!important;transition-duration:.01ms!important}
 }
+
+/* ============================================================
+   brand pass - wordmark, animated background layer, glass cards
+   ============================================================ */
+.bgfx{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;display:block}
+.brand > svg{height:25px;width:auto;display:block}
+.card{
+  --card-a:.65;                     /* card fill: .65 = 65% opaque, 35% of the background shows through */
+  background:linear-gradient(180deg,rgba(17,18,20,var(--card-a)),rgba(12,13,15,var(--card-a)));
+  border-color:rgba(255,255,255,.11);
+}
+
+/* ============================================================
+   card layout  -  grid (default) | wide | line
+   <html data-layout="...">  - set from the menu in the list head.
+   The card fill, the border and the background are identical in all
+   three. Only the arrangement of the grid changes.
+   ============================================================ */
+
+/* ---- menu: layout picker ---- */
+.menu-label{
+  padding:8px 12px 6px;font-size:11px;color:#8A8F95;letter-spacing:.02em;
+}
+/* open the menu towards the middle of the screen instead of off the edge */
+.menu{inset-inline-start:0;inset-inline-end:auto}
+.menu-sep{height:1px;margin:5px 6px;background:rgba(255,255,255,.09)}
+.layout-opt{display:flex;align-items:center;gap:9px}
+.to-dot{
+  width:14px;height:14px;border-radius:999px;flex:none;
+  border:1.5px solid rgba(255,255,255,.24);position:relative;
+  transition:border-color .2s,background .2s;
+}
+.layout-opt.is-on{color:#fff}
+.layout-opt.is-on .to-dot{border-color:var(--acc);background:var(--acc)}
+.layout-opt.is-on .to-dot::after{
+  content:"";position:absolute;inset:0;margin:auto;width:5px;height:5px;border-radius:999px;
+  background:#0B0C0E;
+}
+
+/* ---- 2. عريض : one full-width card per row ---- */
+[data-layout="wide"] .grid{grid-template-columns:1fr;gap:14px}
+[data-layout="wide"] #grid > .card .cover{max-height:240px}
+[data-layout="wide"] #grid > .card .body{padding:15px 17px 16px}
+[data-layout="wide"] #grid > .card .title{
+  font-size:16px;line-height:1.5;min-height:0;margin-bottom:7px;
+}
+[data-layout="wide"] #grid > .card .meta{font-size:12.5px;margin-bottom:13px;gap:7px}
+[data-layout="wide"] #grid > .card .meta .host-sm,
+[data-layout="wide"] #grid > .card .meta .sep{display:inline}
+[data-layout="wide"] #grid > .card .mono2{width:40px;height:40px;border-radius:12px;font-size:16px}
+[data-layout="wide"] #grid > .card.noimg .nohdr{padding-inline-end:0;margin-bottom:11px}
+/* a wide card with no preview image: monogram beside the text so it isn't half empty */
+[data-layout="wide"] #grid > .card.noimg .body{
+  display:grid;align-items:center;
+  grid-template-columns:auto minmax(0,1fr);
+  grid-template-areas:"head title" "head meta" "acts acts";
+  column-gap:14px;
+}
+[data-layout="wide"] #grid > .card.noimg .nohdr{grid-area:head;align-self:center;margin:0;padding:0}
+[data-layout="wide"] #grid > .card.noimg .title{grid-area:title;align-self:end;margin-bottom:2px}
+[data-layout="wide"] #grid > .card.noimg .meta{grid-area:meta;align-self:start;margin-bottom:0}
+[data-layout="wide"] #grid > .card.noimg .acts{grid-area:acts;margin-top:13px}
+[data-layout="wide"] #grid > .card .btn-qr{padding:8px 14px;width:auto}
+[data-layout="wide"] #grid > .card .btn-qr span{display:inline}
+[data-layout="wide"] #grid > .card .btn-qr svg{width:15px;height:15px}
+[data-layout="wide"] #grid > .card .icon-btn{width:36px;height:36px;border-radius:11px}
+@media (min-width:721px){
+  [data-layout="wide"] .grid{grid-template-columns:repeat(auto-fill,minmax(440px,1fr))}
+}
+
+/* ---- 3. سطر : one link per line, for scanning ---- */
+[data-layout="line"] .grid{grid-template-columns:1fr;gap:8px}
+[data-layout="line"] #grid > .card{
+  display:flex;align-items:center;gap:8px;
+  padding:7px 9px;border-radius:14px;
+}
+[data-layout="line"] #grid > .card:hover{transform:none}
+[data-layout="line"] #grid > .card .cover{display:none}
+[data-layout="line"] #grid > .card .body{
+  display:flex;align-items:center;gap:9px;
+  flex:1;min-width:0;padding:0;
+}
+[data-layout="line"] #grid > .card .nohdr{
+  display:flex;flex:none;margin:0;padding:0;gap:0;
+}
+[data-layout="line"] #grid > .card .nohdr .host2{display:none}
+[data-layout="line"] #grid > .card .mono2{
+  width:30px;height:30px;border-radius:9px;font-size:12.5px;
+}
+[data-layout="line"] #grid > .card .title,
+[data-layout="line"] #grid > .card .title-dup{
+  display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;
+  flex:1;min-width:0;min-height:0;margin:0;
+  font-size:13.5px;line-height:1.45;
+}
+[data-layout="line"] #grid > .card .meta{margin:0;flex:none;gap:0}
+[data-layout="line"] #grid > .card .meta .host-sm,
+[data-layout="line"] #grid > .card .meta .sep{display:none}
+[data-layout="line"] #grid > .card .acts{flex:none;gap:5px;justify-content:flex-end}
+[data-layout="line"] #grid > .card .acts .spacer{display:none}
+[data-layout="line"] #grid > .card .btn-qr,
+[data-layout="line"] #grid > .card .icon-btn{
+  width:30px;height:30px;border-radius:9px;
+}
+[data-layout="line"] #grid > .card .btn-qr{padding:0;justify-content:center}
+[data-layout="line"] #grid > .card .btn-qr span{display:none}
+[data-layout="line"] #grid > .card .btn-qr svg{width:15px;height:15px}
+[data-layout="line"] #grid > .card .pin{
+  position:static;order:9;flex:none;width:30px;height:30px;
+  background:none;border-color:transparent;border-radius:9px;
+}
+[data-layout="line"] #grid > .card .pin:hover{
+  background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.16);
+}
+[data-layout="line"] #grid > .card.pinned .pin{background:rgba(255,106,43,.14)}
+
+@media (max-width:720px){
+  [data-layout="line"] #grid{gap:7px}
+  [data-layout="line"] #grid > .card{padding:6px 7px;gap:6px}
+  [data-layout="line"] #grid > .card .body{gap:7px}
+  [data-layout="line"] #grid > .card .mono2{width:28px;height:28px;border-radius:8px;font-size:12px}
+  [data-layout="line"] #grid > .card .title,
+  [data-layout="line"] #grid > .card .title-dup{font-size:12.5px}
+  [data-layout="line"] #grid > .card .btn-qr,
+  [data-layout="line"] #grid > .card .icon-btn,
+  [data-layout="line"] #grid > .card .pin{width:28px;height:28px;border-radius:8px}
+  [data-layout="line"] #grid > .card .btn-qr svg,
+  [data-layout="line"] #grid > .card .icon-btn svg{width:14px;height:14px}
+  [data-layout="line"] #grid > .card .meta{font-size:10px}
+
+  [data-layout="wide"] .grid{gap:12px}
+  [data-layout="wide"] #grid > .card .cover{max-height:190px}
+}

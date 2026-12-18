@@ -5,6 +5,9 @@
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const KEY = 'link.v1';
+  const LAYOUT_KEY = 'link.layout.v1';
+  const LAYOUTS = ['grid', 'wide', 'line'];
+  const LAYOUT_NAMES = { grid: 'اتنين جنب بعض', wide: 'عريض', line: 'سطر' };
   const MAX = 400;
 
   const state = { links: [] };
@@ -39,6 +42,27 @@
   }
   function persist() {
     try { localStorage.setItem(KEY, JSON.stringify(state.links.slice(0, MAX))); } catch {}
+  }
+
+  /* ---------------- card layout ---------------- */
+  // grid (default, two side by side) | wide (one full-width per row) | line (one per line).
+  // Lives on <html data-layout>, so CSS does the work and the switch is instant.
+  // Saved on its own key and carried in the export file.
+  function getLayout() {
+    const t = document.documentElement.getAttribute('data-layout');
+    return LAYOUTS.indexOf(t) >= 0 ? t : 'grid';
+  }
+  function setLayout(t, quiet) {
+    if (LAYOUTS.indexOf(t) < 0) return;
+    document.documentElement.setAttribute('data-layout', t);
+    try { localStorage.setItem(LAYOUT_KEY, t); } catch {}
+    $$('#menu .layout-opt').forEach(b => {
+      const on = b.dataset.layout === t;
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+    });
+    render();
+    if (!quiet) toast('العرض: ' + LAYOUT_NAMES[t]);
   }
 
   /* ---------------- helpers ---------------- */
@@ -549,6 +573,7 @@
   function exportJson() {
     const payload = {
       app: 'links', version: 1, exportedAt: new Date().toISOString(),
+      layout: getLayout(),
       links: state.links.map(l => ({ url: l.url, title: l.title, image: l.image, icon: l.icon, desc: l.desc, site: l.site, ts: l.ts, pinned: !!l.pinned, pinAt: l.pinAt || 0 }))
     };
     save('links-' + stamp() + '.json', JSON.stringify(payload, null, 2), 'application/json');
@@ -565,6 +590,7 @@
     let incoming = [];
     try {
       const j = JSON.parse(text);
+      if (j && LAYOUTS.indexOf(j.layout) >= 0) setLayout(j.layout, true);
       const arr = Array.isArray(j) ? j : (j && Array.isArray(j.links) ? j.links : null);
       if (arr) incoming = arr.map(x => (typeof x === 'string' ? { url: x } : x)).filter(x => x && x.url);
     } catch {
@@ -658,6 +684,8 @@
       if (!e.target.closest('.listtools')) $('#menu').hidden = true;
     });
     $('#menu').addEventListener('click', e => {
+      const lay = e.target.closest('[data-layout]');
+      if (lay) { $('#menu').hidden = true; setLayout(lay.dataset.layout); return; }
       const btn = e.target.closest('[data-act]');
       if (!btn) return;
       $('#menu').hidden = true;
@@ -730,6 +758,7 @@
   /* ---------------- boot ---------------- */
   load();
   wire();
+  setLayout(getLayout(), true);
   render();
 
   // refresh relative times + retry anything stuck
