@@ -115,6 +115,27 @@
   function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } }
   function safeUrl(u) { try { const p = new URL(u); return /^(https?|file|capacitor|ionic|app|blob):$/.test(p.protocol) ? p.href : ''; } catch { return ''; } }
 
+  // facebook and instagram publish no og:image, but both expose the page's own picture:
+  // facebook through the graph picture endpoint (a 302 to the real image, no token), instagram
+  // through the profile picture inside its embed page. Both fall back to the designed cover.
+  function pageHandle(url) {
+    let u;
+    try { u = new URL(url); } catch (e) { return ''; }
+    const host = u.hostname.replace(/^www\./, '').toLowerCase();
+    const id = u.searchParams.get('id');
+    if (/profile\.php$/.test(u.pathname) && id && /^\d+$/.test(id)) return id;
+    const skip = ['profile.php', 'pages', 'groups', 'watch', 'reel', 'reels', 'video', 'videos',
+      'events', 'marketplace', 'gaming', 'stories', 'story', 'photo', 'photos', 'share', 'sharer',
+      'login', 'help', 'policies', 'business', 'p', 'explore', 'accounts', 'about', 'ads'];
+    const seg = u.pathname.split('/').filter(Boolean);
+    if (!seg.length) return '';
+    const h = decodeURIComponent(seg[0]);
+    if (skip.indexOf(h.toLowerCase()) >= 0) return '';
+    if (!/^[A-Za-z0-9._-]{2,60}$/.test(h)) return '';
+    return h;
+  }
+  const FB_PIC = h => 'https://graph.facebook.com/' + encodeURIComponent(h) + '/picture?type=large&width=720&height=720';
+
   // the cover that ships with the app for one of our own pages: longest host+path wins,
   // so /zorg-os never swallows /zorg-os/tour/linguini
   function bundledFor(url) {
@@ -344,6 +365,19 @@
     const plat = platformOf(link.url);
     if (plat) {
       link.platform = plat;
+      // these pages carry no og:image, but facebook and instagram both expose the page's own
+      // picture. If it does not come, the designed cover stays as the finished state.
+      // facebook exposes the page's own picture through the graph endpoint, no token needed.
+      // instagram does not: the only thing it hands back without one is a signed 150x150
+      // thumbnail, which is soft at card size - so instagram keeps the designed cover.
+      if (plat === 'facebook') {
+        const handle = pageHandle(link.url);
+        if (handle) {
+          const pic = FB_PIC(handle);
+          const r = await imgLoads(pic, 8000);
+          if (r.ok) setPicture(link, pic, 'og');
+        }
+      }
       if (!link.title) {
         const m = await microMeta(link.url);          // title only; these pages carry no picture
         if (m) applyText(link, m);
@@ -570,6 +604,12 @@
         retryBtn.hidden = !!l.platform && !!l.title;
       }
     }
+
+    // the retry control follows the card's real state on every paint, not just when the
+    // picture changes: hidden while it is trying, hidden when a picture is showing, hidden on a
+    // platform cover (a finished state, nothing to retry for), visible only when the chain gave up
+    const showing = !!l.image && shot.style.display !== 'none';
+    retryBtn.hidden = showing || (!!l.platform && !!l.title) || l.status === 'loading';
 
     el.classList.remove('noimg');
     el.classList.toggle('pinned', !!l.pinned);
