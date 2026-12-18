@@ -122,53 +122,105 @@
   function hideToast() { $('#toast').hidden = true; }
 
   /* ---------------- metadata ---------------- */
-  const imgProxy = url => 'https://api.microlink.io/?url=' + encodeURIComponent(url) + '&embed=image.url';
+  // No paid key anywhere in this chain.
+  //   1. the page's own og:image, read from the page's html through a keyless proxy
+  //   2. a real screenshot of the page from WordPress' public mshots endpoint
+  //   3. the site's favicon (google's service), 4. the letter tile - both in fillCard()
   const faviconSvc = host => 'https://www.google.com/s2/favicons?domain=' + encodeURIComponent(host) + '&sz=128';
+  const shotSvc = url => 'https://s0.wp.com/mshots/v1/' + encodeURIComponent(url) + '?w=800';
 
-  async function fetchMeta(url) {
-    return await fetchMetaClient(url);
+  const READERS = [
+    u => ['https://r.jina.ai/' + u, { 'X-Return-Format': 'html' }],
+    u => ['https://api.allorigins.win/raw?url=' + encodeURIComponent(u), null]
+  ];
+
+  function metaAttrs(tag) {
+    const out = {};
+    const re = /([a-zA-Z:_-]+)\s*=\s*("([^"]*)"|'([^']*)'|([^\s"'>]+))/g;
+    let m;
+    while ((m = re.exec(tag))) out[m[1].toLowerCase()] = m[3] !== undefined ? m[3] : (m[4] !== undefined ? m[4] : (m[5] || ''));
+    return out;
   }
 
-  /* metadata comes from a public metadata service (static host, no server of ours) */
-  async function fetchMetaClient(url) {
-    const enc = encodeURIComponent(url);
+  function pickOg(html, base) {
+    const found = [];
+    const metas = html.match(/<meta\b[^>]*>/gi) || [];
+    for (const tag of metas) {
+      const a = metaAttrs(tag);
+      if (!a.content) continue;
+      const k = (a.property || a.name || '').toLowerCase();
+      if (k === 'og:image' || k === 'og:image:secure_url' || k === 'og:image:url' ||
+          k === 'twitter:image' || k === 'twitter:image:src') found.push(a.content);
+    }
+    const lk = html.match(/<link\b[^>]*rel=["']image_src["'][^>]*>/i);
+    if (lk) { const a = metaAttrs(lk[0]); if (a.href) found.push(a.href); }
+    for (const v of found) {
+      try { const u = new URL(v, base); if (/^https?:$/.test(u.protocol)) return u.href; } catch {}
+    }
+    return '';
+  }
 
-    const microlink = async () => {
-      const r = await fetch('https://api.microlink.io/?url=' + enc + '&meta=true', { signal: AbortSignal.timeout(13000) });
-      const j = await r.json();
-      if (!j || j.status !== 'success' || !j.data) throw 0;
-      const d = j.data;
-      return {
-        ok: true, url, finalUrl: url,
-        title: d.title || '',
-        description: d.description || '',
-        image: (d.image && d.image.url) || '',
-        icon: (d.logo && d.logo.url) || '',
-        siteName: d.publisher || ''
-      };
-    };
+  function decodeEntities(str) {
+    return String(str || '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+  }
 
-    const jina = async () => {
-      const r = await fetch('https://r.jina.ai/' + url, { signal: AbortSignal.timeout(14000) });
-      if (!r.ok) throw 0;
-      const t = await r.text();
-      const m = t.match(/^Title:\s*(.+)$/m);
-      const d = t.match(/^Description:\s*(.+)$/m);
-      return {
-        ok: true, url, finalUrl: url,
-        title: m ? m[1].trim() : '',
-        description: d ? d[1].trim() : '',
-        image: '', icon: '', siteName: ''
-      };
-    };
+  function pickTitle(html) {
+    let m = html.match(/<meta[^>]+(?:property|name)=["']og:title["'][^>]*>/i);
+    if (m) { const a = metaAttrs(m[0]); if (a.content) return decodeEntities(a.content); }
+    m = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    return m ? decodeEntities(m[1]) : '';
+  }
 
-    for (const t of [microlink, microlink, jina]) {
+  function pickDesc(html) {
+    for (const key of ['og:description', 'twitter:description', 'description']) {
+      const re = new RegExp('<meta[^>]+(?:property|name)=["\']' + key + '["\'][^>]*>', 'i');
+      const m = html.match(re);
+      if (m) { const a = metaAttrs(m[0]); if (a.content) return decodeEntities(a.content); }
+    }
+    return '';
+  }
+
+  async function readPage(url) {
+    for (const read of READERS) {
+      const [u, headers] = read(url);
       try {
-        const m = await spaced(t);
-        if (m && (m.image || m.title)) return m;
+        const res = await fetch(u, { headers: headers || {}, signal: AbortSignal.timeout(14000) });
+        if (!res.ok) continue;
+        const html = await res.text();
+        if (!html || html.length < 200) continue;
+        return { title: pickTitle(html), description: pickDesc(html), image: pickOg(html, url) };
       } catch {}
     }
-    throw new Error('no metadata');
+    return null;
+  }
+
+  function imgLoads(url, ms) {
+    return new Promise(done => {
+      if (!url) return done(false);
+      const im = new Image();
+      let settled = false;
+      const finish = ok => { if (!settled) { settled = true; clearTimeout(timer); done(ok); } };
+      const timer = setTimeout(() => finish(false), ms || 8000);
+      im.onload = () => finish(im.naturalWidth > 2 && im.naturalHeight > 2);
+      im.onerror = () => finish(false);
+      im.referrerPolicy = 'no-referrer';
+      im.src = url;
+    });
+  }
+
+  async function fetchMeta(url) {
+    const page = await readPage(url);
+    let image = (page && page.image) || '';
+    if (image && !(await imgLoads(image))) image = '';
+    return {
+      ok: true, url, finalUrl: url,
+      title: (page && page.title) || '',
+      description: (page && page.description) || '',
+      image: image || shotSvc(url),
+      icon: '',
+      siteName: ''
+    };
   }
 
   async function resolve(link) {
@@ -188,6 +240,24 @@
       link.tries = (link.tries || 0) + 1;
     }
     persist(); paint(link.id);
+
+    // a screenshot service answers with a placeholder while it renders: ask again until the real shot lands
+    if (link.image && link.image.indexOf('mshots') >= 0 && !link._shotRetry) {
+      link._shotRetry = true;
+      shotRetry(link, 0);
+    }
+  }
+
+  function shotRetry(link, n) {
+    if (n >= 3) return;
+    setTimeout(() => {
+      if (!state.links.some(x => x.id === link.id)) return;
+      const el = $(`.card[data-id="${link.id}"] img.shot`);
+      if (el && el.naturalWidth > 500) return;          // the real shot arrived, stop asking
+      link.image = link.image.split('&r=')[0] + '&r=' + Date.now();
+      persist(); paint(link.id);
+      shotRetry(link, n + 1);
+    }, 8000 + n * 4000);
   }
 
   /* ---------------- add ---------------- */
@@ -279,7 +349,7 @@
     const key = (l.image || '') + '|' + l.url;
     if (l._imgKey !== key) {
       l._imgKey = key;
-      const attempts = [l.image, imgProxy(l.url)].filter(Boolean);
+      const attempts = [l.image, shotSvc(l.url)].filter((v, i, a) => v && a.indexOf(v) === i);
       let k = 0;
       const tile = () => {
         shot.style.display = 'none';
@@ -775,7 +845,7 @@
   window.addEventListener('load', () => {
     const todo = state.links
       .filter(l => l.status === 'loading' || (!l.image && (l.tries || 0) < 4))
-      .slice(0, 6);
+      .slice(0, 12);
     todo.forEach(l => { l.tries = (l.tries || 0) + 1; resolve(l); });
   });
 })();
