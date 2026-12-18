@@ -239,7 +239,12 @@
   function slugTitle(url) {
     try {
       const u = new URL(url);
-      const seg = u.pathname.split('/').filter(Boolean).pop() || u.hostname.replace(/^www\./i, '');
+      const host = u.hostname.replace(/^www\./i, '').toLowerCase();
+      const id = u.searchParams.get('id');
+      // a facebook profile link carries no name: show the id, never the word profile.php
+      if (/profile\.php$/i.test(u.pathname) && id) return id;
+      if (/facebook\.com$/.test(host) && /^\/(share|p|reel|reels|story|permalink\.php)/i.test(u.pathname)) return 'فيسبوك';
+      const seg = u.pathname.split('/').filter(Boolean).pop() || host;
       return decodeURIComponent(seg).replace(/[-_+]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
     } catch { return ''; }
   }
@@ -578,6 +583,18 @@
     return el;
   }
 
+  // a latin handle like @zorgmedia has to keep its @ in front: in an RTL box the browser
+  // moves it to the end and the name reads backwards
+  function bidiDir(txt) { return /[\u0600-\u06FF]/.test(String(txt || '')) ? 'rtl' : 'ltr'; }
+  // the attribute alone loses to any stylesheet rule, so set the property inline as well
+  function setDir(el, txt) {
+    if (!el) return;
+    const d = bidiDir(txt);
+    el.setAttribute('dir', d);
+    el.style.direction = d;
+    el.style.unicodeBidi = d === 'ltr' ? 'isolate' : 'normal';
+  }
+
   function escapeAttr(s) { return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
 
   function fillCard(el, l) {
@@ -586,13 +603,16 @@
     const ttl = (l.title || '').trim() || sh || 'لينك';
     const tEl = $('.title', el);
     tEl.textContent = ttl;
+    setDir(tEl, ttl);
     const named = ttl !== sh && ttl !== l.host;
     el.classList.toggle('named', named);
     tEl.classList.toggle('title-dup', !named);
     $('.time', el).textContent = timeAgo(l.ts);
     $('.host-sm', el).textContent = shortHost(l.host);
     $('.fb-host', el).textContent = shortHost(l.host);
-    $('.fb-name', el).textContent = (l.title || '').trim() || shortHost(l.host);
+    const fbName = (l.title || '').trim() || shortHost(l.host);
+    $('.fb-name', el).textContent = fbName;
+    setDir($('.fb-name', el), fbName);
     const markEl = $('.fb-mark', el);
     const mark = MARKS[l.platform || platformOf(l.url)] || '';
     if (markEl.innerHTML !== mark) markEl.innerHTML = mark;
@@ -610,6 +630,9 @@
       el.dataset.imgKey = key;
       if (l.image) {
         shot.style.display = '';
+        // the designed cover stays underneath until the picture has actually decoded, so a
+        // picture that never arrives leaves a finished cover, never an empty rectangle
+        fb.style.display = 'grid';
         shot.classList.remove('on');
         shot.onload = () => {
           shot.classList.add('on');
@@ -776,26 +799,35 @@
 
   function sheetQrSize() { return Math.min(300, Math.max(200, window.innerWidth - 150)); }
 
+  // One strip, two mount points: the card sheet and the QR tab. Same buttons, same thumbnails,
+  // same selected state, and the choice is shared because both read the one qrTpl variable.
+  // A stale qr-tpl.js must not leave the strip empty: without QRTPL we still show one chip so
+  // there is always something to pick.
   function paintTplStrip() {
-    const wrap = $('#sheetTpls');
-    if (!wrap || !window.QRTPL) return;
-    if (!wrap.children.length) {
-      QRTPL.T.forEach(t => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'tpl';
-        b.dataset.tpl = t.id;
-        b.setAttribute('role', 'tab');
-        const cv = document.createElement('canvas');
-        b.appendChild(cv);
-        const sp = document.createElement('span');
-        sp.textContent = t.name;
-        b.appendChild(sp);
-        QRTPL.draw(cv, 'https://links', t, 42, { caption: false });
-        wrap.appendChild(b);
-      });
-    }
-    [...wrap.children].forEach(b => b.setAttribute('aria-selected', String(b.dataset.tpl === qrTpl)));
+    const wraps = $$('[data-tpls]');
+    if (!wraps.length) return;
+    const list = (window.QRTPL && Array.isArray(QRTPL.T) && QRTPL.T.length)
+      ? QRTPL.T
+      : [{ id: 'night', name: 'ليلي' }];
+    wraps.forEach(wrap => {
+      if (!wrap.children.length) {
+        list.forEach(t => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'tpl';
+          b.dataset.tpl = t.id;
+          b.setAttribute('role', 'tab');
+          const cv = document.createElement('canvas');
+          b.appendChild(cv);
+          const sp = document.createElement('span');
+          sp.textContent = t.name;
+          b.appendChild(sp);
+          if (window.QRTPL) QRTPL.draw(cv, 'https://links', t, 42, { caption: false });
+          wrap.appendChild(b);
+        });
+      }
+      [...wrap.children].forEach(b => b.setAttribute('aria-selected', String(b.dataset.tpl === qrTpl)));
+    });
   }
 
   function roundRect(ctx, x, y, w, h, r) {
@@ -1089,9 +1121,9 @@
     });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
     $('#sheetDownload').addEventListener('click', () => sheetLink && downloadQr(sheetLink.url));
-    $('#sheetTpls').addEventListener('click', e => {
-      const b = e.target.closest('.tpl');
-      if (b) setQrTpl(b.dataset.tpl);
+    document.addEventListener('click', e => {
+      const b = e.target.closest && e.target.closest('[data-tpls] .tpl');
+      if (b && b.dataset.tpl) setQrTpl(b.dataset.tpl);
     });
     $('#sheetCopy').addEventListener('click', () => sheetLink && copy(sheetLink.url));
   }
@@ -1208,6 +1240,7 @@
 
   wire();
   setLayout(getLayout(), true);
+  paintTplStrip();     // both strips are in the page from the start, so paint them at boot
   render();
 
   // refresh relative times + retry anything stuck
