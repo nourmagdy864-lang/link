@@ -411,6 +411,12 @@ main{position:relative;z-index:2;width:100%;max-width:1180px;margin:0 auto;paddi
   padding:0 0 34px;letter-spacing:.02em;
 }
 .foot span{color:#6B7075;font-weight:600;letter-spacing:.06em}
+/* the credit is a real link to the portfolio: orange, underlined, and it opens away from his list */
+.foot-link{color:var(--acc);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;text-decoration-color:rgba(255,106,43,.45);display:inline-flex;align-items:center;gap:5px;transition:color .18s,text-decoration-color .18s}
+.foot-link span{color:var(--acc);transition:color .18s}
+.foot-link:hover,.foot-link:hover span{color:#FF8A55}
+.foot-link:hover{text-decoration-color:rgba(255,138,85,.9)}
+.foot-link:focus-visible{outline:2px solid rgba(255,106,43,.6);outline-offset:3px;border-radius:4px}
 
 /* ---------- mobile ---------- */
 @media (max-width:720px){
