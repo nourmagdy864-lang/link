@@ -18,7 +18,7 @@
   // again on the next load instead of leaving the card empty forever.
   function isRealImage(u) {
     if (!u || typeof u !== 'string') return false;
-    if (!/^https?:|^data:image\//i.test(u)) return false;
+    if (!/^(https?:|data:image\/|file:|capacitor:|ionic:|app:|blob:)/i.test(u)) return false;
     if (/favicon\.ico|\/favicon|s2\/favicons|faviconV2|google\.com\/s2/i.test(u)) return false;
     return true;
   }
@@ -113,7 +113,7 @@
   }
   function canon(u) { return String(u || '').replace(/\/+$/, '').toLowerCase(); }
   function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } }
-  function safeUrl(u) { try { const p = new URL(u); return /^https?:$/.test(p.protocol) ? p.href : ''; } catch { return ''; } }
+  function safeUrl(u) { try { const p = new URL(u); return /^(https?|file|capacitor|ionic|app|blob):$/.test(p.protocol) ? p.href : ''; } catch { return ''; } }
 
   // the cover that ships with the app for one of our own pages: longest host+path wins,
   // so /zorg-os never swallows /zorg-os/tour/linguini
@@ -432,7 +432,6 @@
     if (!link) return;
     link._busy = false;
     link._autoRetried = false;
-    link._imgKey = null;
     link.tries = 0;
     toast('بنجيب الصورة تاني…');
     resolve(link);
@@ -539,9 +538,12 @@
     const fb = $('.cover-fb', el);
     const retryBtn = $('.cover-retry', el);
 
+    // the key is kept on the card element, not on the link: render() builds a fresh element
+    // every time, and a link level cache made the new element skip its src - which is how a
+    // card lost a picture that was already there.
     const key = (l.image || '') + '|' + l.url;
-    if (l._imgKey !== key) {
-      l._imgKey = key;
+    if (el.dataset.imgKey !== key) {
+      el.dataset.imgKey = key;
       if (l.image) {
         shot.style.display = '';
         shot.classList.remove('on');
@@ -679,9 +681,27 @@
   }
 
   function drawQr(canvas, text, cssSize) {
-    if (!window.QRTPL) return;
-    const host = hostOf(text);
-    QRTPL.draw(canvas, text, qrTpl, cssSize, { caption: false, host, url: text.replace(/^https?:\/\//, '') });
+    if (window.QRTPL) {
+      const host = hostOf(text);
+      QRTPL.draw(canvas, text, qrTpl, cssSize, { caption: false, host, url: text.replace(/^https?:\/\//, '') });
+      return;
+    }
+    // a stale qr-tpl.js must never leave the sheet empty: plain code, same quiet zone
+    const qr = qrcode(0, 'M');
+    qr.addData(text, 'Byte');
+    qr.make();
+    const n = qr.getModuleCount(), quiet = 4, total = n + quiet * 2;
+    const dpr = Math.min(3, Math.max(2, window.devicePixelRatio || 1));
+    const cell = Math.floor((cssSize * dpr) / total);
+    const size = cell * total;
+    canvas.width = size; canvas.height = size;
+    canvas.style.width = (size / dpr) + 'px'; canvas.style.height = (size / dpr) + 'px';
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, size, size);
+    ctx.fillStyle = '#08090A';
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+      if (qr.isDark(r, c)) ctx.fillRect((c + quiet) * cell, (r + quiet) * cell, cell, cell);
+    }
   }
 
   function sheetQrSize() { return Math.min(300, Math.max(200, window.innerWidth - 150)); }
@@ -1090,6 +1110,16 @@
         l.stale = true;
       }
     });
+  })();
+
+  // the version stamp runs once per build. It only marks pictureless links for another look -
+  // it never clears an image, and it writes itself back, so it cannot re-fire on every open.
+  (function metaVersion() {
+    let seen = '';
+    try { seen = localStorage.getItem(META_KEY) || ''; } catch (e) {}
+    if (seen === META_V) return;
+    state.links.forEach(l => { if (!isRealImage(l.image)) l.status = 'loading'; });
+    try { localStorage.setItem(META_KEY, META_V); } catch (e) {}
   })();
 
   wire();
