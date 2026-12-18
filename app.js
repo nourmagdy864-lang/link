@@ -248,6 +248,9 @@
       const m = await fetchMeta(link.url);
       if (!link.locked) link.title = (m.title || '').trim() || hostOf(link.url);
       link.image = m.image ? safeUrl(m.image) : '';
+      // a screenshot is the fallback, not the final word: re-check it once a day so a page that
+      // later publishes its own picture is picked up without the person doing anything.
+      link.shotAt = (link.image && link.image.indexOf('mshots') >= 0) ? Date.now() : 0;
       link.icon = m.icon ? safeUrl(m.icon) : '';
       link.desc = (m.description || '').trim();
       link.site = (m.siteName || '').trim();
@@ -858,7 +861,11 @@
         l.tries = 0;
         if (l.status !== 'loading') l.status = 'loading';
       }
-      if (l.image && l.image.indexOf('mshots') >= 0) l._shotRetry = false;
+      if (l.image && l.image.indexOf('mshots') >= 0) {
+        l._shotRetry = false;
+        if (!l.shotAt) { l.shotAt = Date.now(); changed = true; }
+        else if (Date.now() - l.shotAt > 864e5) { l.image = ''; l.status = 'loading'; l.shotAt = 0; changed = true; }
+      }
     });
     if (version !== META_V) { try { localStorage.setItem(META_KEY, META_V); } catch {} changed = true; }
     if (changed) persist();
