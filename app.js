@@ -664,31 +664,48 @@
   }
 
   /* ---------------- QR ---------------- */
-  function qrModel(text) {
-    const qr = qrcode(0, 'M');
-    qr.addData(text, 'Byte');
-    qr.make();
-    return qr;
+  // ten templates live in qr-tpl.js; the choice is remembered per device
+  const QR_TPL_KEY = 'link.qr.tpl';
+  let qrTpl = 'night';
+  try { const v = localStorage.getItem(QR_TPL_KEY); if (v && window.QRTPL && QRTPL.T.some(t => t.id === v)) qrTpl = v; } catch (e) {}
+
+  function setQrTpl(id) {
+    if (!window.QRTPL || !QRTPL.T.some(t => t.id === id)) return;
+    qrTpl = id;
+    try { localStorage.setItem(QR_TPL_KEY, id); } catch (e) {}
+    paintTplStrip();
+    if (qrCurrent) qrMake(qrCurrent);
+    if (sheetLink) drawQr($('#sheetCanvas'), sheetLink.url, sheetQrSize());
   }
 
   function drawQr(canvas, text, cssSize) {
-    const qr = qrModel(text);
-    const n = qr.getModuleCount();
-    const quiet = 4;
-    const total = n + quiet * 2;
-    const px = Math.max(2, Math.round((cssSize * (window.devicePixelRatio > 1 ? 2 : 1)) / total));
-    const size = px * total;
-    canvas.width = size; canvas.height = size;
-    canvas.style.width = cssSize + 'px'; canvas.style.height = cssSize + 'px';
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, size, size);
-    ctx.fillStyle = '#08090A';
-    for (let r = 0; r < n; r++) {
-      for (let c = 0; c < n; c++) {
-        if (qr.isDark(r, c)) ctx.fillRect((c + quiet) * px, (r + quiet) * px, px, px);
-      }
+    if (!window.QRTPL) return;
+    const host = hostOf(text);
+    QRTPL.draw(canvas, text, qrTpl, cssSize, { caption: false, host, url: text.replace(/^https?:\/\//, '') });
+  }
+
+  function sheetQrSize() { return Math.min(300, Math.max(200, window.innerWidth - 150)); }
+
+  function paintTplStrip() {
+    const wrap = $('#sheetTpls');
+    if (!wrap || !window.QRTPL) return;
+    if (!wrap.children.length) {
+      QRTPL.T.forEach(t => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'tpl';
+        b.dataset.tpl = t.id;
+        b.setAttribute('role', 'tab');
+        const cv = document.createElement('canvas');
+        b.appendChild(cv);
+        const sp = document.createElement('span');
+        sp.textContent = t.name;
+        b.appendChild(sp);
+        QRTPL.draw(cv, 'https://links', t, 42, { caption: false });
+        wrap.appendChild(b);
+      });
     }
+    [...wrap.children].forEach(b => b.setAttribute('aria-selected', String(b.dataset.tpl === qrTpl)));
   }
 
   function roundRect(ctx, x, y, w, h, r) {
@@ -707,7 +724,6 @@
     cv.width = W; cv.height = H;
     const ctx = cv.getContext('2d');
 
-    // background
     ctx.fillStyle = '#08090A';
     ctx.fillRect(0, 0, W, H);
     const g = ctx.createRadialGradient(W * 0.5, -120, 60, W * 0.5, -120, 900);
@@ -715,9 +731,8 @@
     g.addColorStop(1, 'rgba(255,106,43,0)');
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
 
-    try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch {}
+    try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch (e) {}
 
-    // wordmark
     ctx.textAlign = 'center';
     ctx.fillStyle = '#F4F5F6';
     ctx.font = '600 58px "IBM Plex Sans Arabic", sans-serif';
@@ -725,40 +740,28 @@
     ctx.fillStyle = '#FF6A2B';
     ctx.beginPath(); ctx.arc(W / 2 + 78, 100, 7, 0, Math.PI * 2); ctx.fill();
 
-    // white card
-    const card = 830, cx = (W - card) / 2, cy = 190;
+    // the code, drawn in whichever template he picked
+    const code = document.createElement('canvas');
+    QRTPL.draw(code, url, qrTpl, 880, { caption: false, dpr: 1, host: hostOf(url) });
+    const cw = code.width, ch = code.height;
+    const ox = Math.round((W - cw) / 2), oy = 200;
     ctx.save();
     ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 60; ctx.shadowOffsetY = 24;
-    ctx.fillStyle = '#ffffff';
-    roundRect(ctx, cx, cy, card, card, 44); ctx.fill();
+    ctx.drawImage(code, ox, oy, cw, ch);
     ctx.restore();
 
-    // qr inside
-    const qr = qrModel(url), n = qr.getModuleCount(), quiet = 4, total = n + quiet * 2;
-    const box = card - 120;
-    const px = Math.floor(box / total);
-    const qsize = px * total;
-    const ox = cx + (card - qsize) / 2, oy = cy + (card - qsize) / 2;
-    ctx.fillStyle = '#08090A';
-    for (let r = 0; r < n; r++) {
-      for (let c = 0; c < n; c++) {
-        if (qr.isDark(r, c)) ctx.fillRect(ox + (c + quiet) * px, oy + (r + quiet) * px, px, px);
-      }
-    }
-
-    // domain + url
     const host = hostOf(url);
     ctx.textAlign = 'center';
     ctx.fillStyle = '#E9EBEC';
     ctx.font = '600 40px "IBM Plex Sans Arabic", sans-serif';
-    ctx.fillText(host, W / 2, cy + card + 86);
+    ctx.fillText(host, W / 2, oy + ch + 84);
 
     ctx.fillStyle = '#6B7075';
     ctx.font = '400 26px "IBM Plex Sans Arabic", sans-serif';
     let shown = url.replace(/^https?:\/\//, '');
     while (ctx.measureText(shown).width > W - 200 && shown.length > 8) shown = shown.slice(0, -2);
     if (shown !== url.replace(/^https?:\/\//, '')) shown = shown.trimEnd() + '…';
-    ctx.fillText(shown, W / 2, cy + card + 130);
+    ctx.fillText(shown, W / 2, oy + ch + 128);
 
     ctx.fillStyle = '#3F4449';
     ctx.font = '400 22px "IBM Plex Sans Arabic", sans-serif';
@@ -788,8 +791,8 @@
     const sheet = $('#sheet');
     sheet.hidden = false;
     document.body.style.overflow = 'hidden';
-    const size = Math.min(300, Math.max(200, window.innerWidth - 150));
-    drawQr($('#sheetCanvas'), link.url, size);
+    paintTplStrip();
+    drawQr($('#sheetCanvas'), link.url, sheetQrSize());
   }
   function closeSheet() {
     $('#sheet').hidden = true;
@@ -994,6 +997,10 @@
     });
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
     $('#sheetDownload').addEventListener('click', () => sheetLink && downloadQr(sheetLink.url));
+    $('#sheetTpls').addEventListener('click', e => {
+      const b = e.target.closest('.tpl');
+      if (b) setQrTpl(b.dataset.tpl);
+    });
     $('#sheetCopy').addEventListener('click', () => sheetLink && copy(sheetLink.url));
   }
 

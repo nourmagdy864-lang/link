@@ -651,3 +651,13 @@ main{position:relative;z-index:2;width:100%;max-width:1180px;margin:0 auto;paddi
 .cover-retry[hidden]{display:none}
 [data-layout="wide"] .cover-fb .fb-mark{width:34px;height:34px}
 [data-layout="wide"] .cover-fb .fb-name{font-size:17px}
+
+/* ten QR templates: a strip of chips under the code */
+.sheet-tpls{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 10px;margin-bottom:6px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.sheet-tpls::-webkit-scrollbar{display:none}
+.tpl{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:5px;padding:6px;border-radius:12px;
+  border:1px solid var(--line);background:rgba(255,255,255,.02);color:var(--dim);cursor:pointer}
+.tpl canvas{width:42px;height:42px;border-radius:6px;display:block}
+.tpl span{font-size:10px;line-height:1;white-space:nowrap}
+.tpl[aria-selected="true"]{border-color:rgba(255,106,43,.75);color:var(--text);background:rgba(255,106,43,.10)}
+.tpl:active{transform:scale(.97)}
