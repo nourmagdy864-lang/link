@@ -413,7 +413,9 @@ main{position:relative;z-index:2;width:100%;max-width:1180px;margin:0 auto;paddi
 }
 .foot span{color:#6B7075;font-weight:600;letter-spacing:.06em}
 /* the build stamp: one glance tells him and me which build the phone is actually running */
-.foot-ver{color:#4A5055;font-size:11px;font-weight:500;letter-spacing:.04em;direction:ltr;margin-inline-start:1px}
+.foot-ver{color:#B7BDC2;font-size:11px;font-weight:600;letter-spacing:.04em;direction:ltr;
+  margin-inline-start:2px;padding:2px 7px;border-radius:999px;background:rgba(255,255,255,.06);
+  border:1px solid rgba(255,255,255,.13);white-space:nowrap}
 /* the credit is a real link to the portfolio: orange, underlined, and it opens away from his list */
 .foot-link{color:var(--acc);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;text-decoration-color:rgba(255,106,43,.45);display:inline-flex;align-items:center;gap:5px;transition:color .18s,text-decoration-color .18s}
 .foot-link span{color:var(--acc);transition:color .18s}
@@ -483,6 +485,14 @@ main{position:relative;z-index:2;width:100%;max-width:1180px;margin:0 auto;paddi
 }
 @media (max-width:380px){
   .hero h1{font-size:25px}
+}
+/* narrow phones: one card per row. two columns at this width squeezed the cover
+   art into a 16:9 sliver, so the name and labels baked into the cover were cut
+   off at the card edge and the cards read as overlapping. */
+@media (max-width:400px){
+  .grid{grid-template-columns:1fr;gap:12px}
+  .card .title{min-height:0}
+  .pins-track .card{width:min(78vw,260px)}
 }
 @media (prefers-reduced-motion:reduce){
   *{animation-duration:.01ms!important;transition-duration:.01ms!important}
