@@ -130,17 +130,7 @@
   }
 
   /* ---------- the stem ---------- */
-  /* On a wide screen the stem drops straight down the middle and runs in the
-     gutter between the two card columns, which reads as part of the layout.
-     A phone shows one card per row with no gutter, so there the stem would cut
-     down the middle of every card. Narrow: the branch stops at the node, above
-     the card list. Nothing decorative is drawn across a card. */
-  function narrow() {
-    return window.matchMedia ? window.matchMedia('(max-width:400px)').matches : false;
-  }
-
   function drawStem() {
-    if (narrow()) return;
     var x = nx(), y0 = ny() + H * 0.012, y1 = hy();
     var pulse = 0.9 + 0.1 * Math.sin(t * 1.9 + 1);
 
