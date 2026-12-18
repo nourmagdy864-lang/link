@@ -27,15 +27,21 @@
 
   /* ---------------- storage ---------------- */
   // His own work, every address checked live before shipping. Fresh install only.
-  const SEED = [
-    { title: 'عيادة بريق للأسنان — ديمو', url: 'https://bariq-dental-demo.surge.sh' },
-    { title: 'مطعم نار — منيو سموحة', url: 'https://nar-smouha.surge.sh' },
-    { title: 'عيادة سمايل كير — ديمو', url: 'https://smile-care-demo-eg.surge.sh' },
-    { title: 'مطبخ لينجويني — جولة 3D', url: 'https://nourmagdy864-lang.github.io/zorg-os/tour/linguini/' },
-    { title: 'موقع ZORG ميديا', url: 'https://nourmagdy864-lang.github.io/zorg-site/' },
-    { title: 'بورتفوليو ZORG', url: 'https://nourmagdy864-lang.github.io/zorg-portfolio/' },
-    { title: 'ZORG OS — المكتب الافتراضي', url: 'https://nourmagdy864-lang.github.io/zorg-os/' }
+  // Our own sites. Each one ships with a cover file in this repo, so its card has a real
+  // picture the instant the app opens: no network request and no third party involved.
+  // One map, used twice - as the picture for a matching link, and as the set the list is
+  // topped up with on boot.
+  const SITES = [
+    { host: 'nar-smouha.surge.sh', path: '', title: 'مطعم نار — منيو سموحة', cover: 'covers/nar.jpg' },
+    { host: 'bariq-dental-demo.surge.sh', path: '', title: 'عيادة بريق للأسنان — ديمو', cover: 'covers/bariq.jpg' },
+    { host: 'smile-care-demo-eg.surge.sh', path: '', title: 'عيادة سمايل كير — ديمو', cover: 'covers/smile-care.jpg' },
+    { host: 'nourmagdy864-lang.github.io', path: '/zorg-os/tour/linguini', title: 'مطبخ لينجويني — جولة 3D', cover: 'covers/linguini.jpg' },
+    { host: 'nourmagdy864-lang.github.io', path: '/zorg-portfolio', title: 'بورتفوليو ZORG', cover: 'covers/zorg-portfolio.jpg' },
+    { host: 'nourmagdy864-lang.github.io', path: '/zorg-site', title: 'موقع ZORG ميديا', cover: 'covers/zorg-site.jpg' },
+    { host: 'nourmagdy864-lang.github.io', path: '/zorg-os', title: 'ZORG OS — المكتب الافتراضي', cover: 'covers/zorg-os.jpg' }
   ];
+  const siteUrl = s => 'https://' + s.host + (s.path || '/');
+  const SEED = SITES.map(s => ({ title: s.title, url: siteUrl(s) }));
 
   function load() {
     const stored = localStorage.getItem(KEY);
@@ -109,6 +115,22 @@
   function hostOf(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } }
   function safeUrl(u) { try { const p = new URL(u); return /^https?:$/.test(p.protocol) ? p.href : ''; } catch { return ''; } }
 
+  // the cover that ships with the app for one of our own pages: longest host+path wins,
+  // so /zorg-os never swallows /zorg-os/tour/linguini
+  function bundledFor(url) {
+    let key;
+    try {
+      const u = new URL(url);
+      key = (u.hostname.replace(/^www\./, '') + u.pathname).toLowerCase().replace(/\/+$/, '');
+    } catch { return ''; }
+    let hit = null, len = -1;
+    for (const s of SITES) {
+      const pre = (s.host + (s.path || '')).toLowerCase();
+      if ((key === pre || key.startsWith(pre + '/')) && pre.length > len) { hit = s; len = pre.length; }
+    }
+    return hit ? new URL(hit.cover, location.href).href : '';
+  }
+
   function timeAgo(ts) {
     const d = (Date.now() - ts) / 1000;
     if (d < 45) return 'دلوقتي';
@@ -178,16 +200,16 @@
           no CORS, no key, about 0.3-0.7 s.
        2. the page's own html through the keyless jina reader - og:image, title, description.
           Free, about 0.5 s, and it keeps working when microlink's small daily quota is spent.
-       3. a real screenshot (mshots, then thum.io) for a page that publishes no picture.
+       3. a real screenshot (thum.io) for a page that publishes no picture.
+       0. for our own pages, the cover file that ships in this repo - no request at all.
        4. the branded placeholder - never a blank card and never a bare letter.
      A step that fails returns without touching a picture that already loaded. */
 
   const MICRO = u => 'https://api.microlink.io/?url=' + encodeURIComponent(u);
   const MICRO_IMG = u => MICRO(u) + '&embed=image.url';
-  const MSHOTS = u => 'https://s0.wp.com/mshots/v1/' + encodeURIComponent(u) + '?w=800';
   const THUM = u => 'https://image.thum.io/get/width/800/crop/600/' + u;
   const READERS = [u => ['https://r.jina.ai/' + u, { 'X-Return-Format': 'html' }]];
-  const RANK = { shot: 1, og: 2 };
+  const RANK = { bundle: 0, shot: 1, og: 2 };
 
   function withTimeout(promise, ms) {
     return new Promise((res, rej) => {
@@ -334,11 +356,16 @@
       return;
     }
 
+    // our own pages: the cover ships with the app, so the card has its picture at once,
+    // before a single request goes out
+    const bundled = bundledFor(link.url);
+    if (bundled && !isRealImage(link.image)) setPicture(link, bundled, 'bundle');
+
     let read = false;          // did any service manage to read the page at all?
     const jobs = [];
 
     // a) the page's own picture, as a bare image
-    jobs.push((async () => {
+    if (!bundled) jobs.push((async () => {
       const u = MICRO_IMG(link.url);
       const r = await imgLoads(u, 9000);
       if (r.ok) { read = true; setPicture(link, u, 'og'); }
@@ -357,7 +384,7 @@
     })());
 
     // c) one microlink call for title + description when the card has neither
-    jobs.push((async () => {
+    if (!bundled) jobs.push((async () => {
       if (link.locked || (link.title && link.desc)) return;
       const m = await microMeta(link.url);
       if (!m) return;
@@ -386,7 +413,7 @@
     //    If nothing could read the page at all, the link is probably dead and a screenshot
     //    would only be the browser's error page - the branded placeholder is better.
     if (!link.image && read) {
-      for (const u of [MSHOTS(link.url), THUM(link.url)]) {
+      for (const u of [THUM(link.url)]) {
         const r = await imgLoads(u, 9000);
         if (r.ok && r.w >= 500) { setPicture(link, u, 'shot'); break; }
       }
@@ -1002,13 +1029,36 @@
     });
   }
 
+  // top the list up with our own sites: one he does not have is added with its cover and its
+  // name; one he has is left exactly as it is - never duplicated, never renamed over him.
+  function mergeDefaults() {
+    const have = new Set(state.links.map(l => canon(l.url)));
+    let added = 0;
+    SITES.forEach((s, i) => {
+      const url = siteUrl(s);
+      if (have.has(canon(url))) return;
+      state.links.push({
+        id: uid(), url, host: hostOf(url), title: s.title, locked: true,
+        image: new URL(s.cover, location.href).href, imgKind: 'bundle',
+        icon: '', desc: '', site: '', ts: Date.now() - (i + 1) * 60000,
+        status: 'ready', tries: 0
+      });
+      added++;
+    });
+    if (added) persist();
+    return added;
+  }
+
   /* ---------------- boot ---------------- */
   load();
+  mergeDefaults();
   // on every open: fill what has no picture, and re-check a screenshot once a day.
   // a picture that already works is never cleared - a failed lookup may not overwrite it.
   (function repairImages() {
     state.links.forEach(l => {
       if (!isRealImage(l.image)) { l.image = ''; l.imgKind = ''; l.status = 'loading'; }
+      const b = bundledFor(l.url);
+      if (b && !isRealImage(l.image)) { l.image = b; l.imgKind = 'bundle'; l.status = 'ready'; }
       if (l.image && l.imgKind === 'shot' && l.shotAt && Date.now() - l.shotAt > 864e5) {
         l.status = 'loading';          // stale screenshot: look again, but keep showing it meanwhile
         l.stale = true;
