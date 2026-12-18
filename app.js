@@ -139,13 +139,62 @@
   //   1. the page's own og:image, read from the page's html through a keyless proxy
   //   2. a real screenshot of the page from WordPress' public mshots endpoint
   //   3. the site's favicon (google's service), 4. the letter tile - both in fillCard()
-  const faviconSvc = host => 'https://www.google.com/s2/favicons?domain=' + encodeURIComponent(host) + '&sz=128';
-  const shotSvc = url => 'https://s0.wp.com/mshots/v1/' + encodeURIComponent(url) + '?w=800';
-
-  const READERS = [
-    u => ['https://r.jina.ai/' + u, { 'X-Return-Format': 'html' }],
-    u => ['https://api.allorigins.win/raw?url=' + encodeURIComponent(u), null]
+  /* ---------------- hosts that never hand out a picture ----------------
+     facebook, instagram, tiktok and linkedin answer a server with a title and nothing else:
+     there is no picture to fetch and there never will be. Those cards get a designed cover in
+     the house style with the platform's own mark, which is a finished state, not a failure. */
+  const PLATFORMS = [
+    { id: 'facebook',  test: /(^|\.)(facebook|fb)\.(com|me)$/i },
+    { id: 'instagram', test: /(^|\.)instagram\.com$/i },
+    { id: 'tiktok',    test: /(^|\.)tiktok\.com$/i },
+    { id: 'linkedin',  test: /(^|\.)linkedin\.com$/i }
   ];
+  const MARKS = {
+    facebook: '<svg viewBox="0 0 24 24" fill="none"><path d="M15.2 8.6V6.9c0-.9.3-1.4 1.5-1.4h1.6V2.4c-.3 0-1.4-.1-2.6-.1-2.6 0-4.3 1.5-4.3 4.3v2h-2.8v3.1h2.8V21h3.8v-9.3h2.8l.4-3.1h-3.2z" fill="currentColor"/></svg>',
+    instagram: '<svg viewBox="0 0 24 24" fill="none"><rect x="3.1" y="3.1" width="17.8" height="17.8" rx="5.2" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="4.2" stroke="currentColor" stroke-width="1.7"/><circle cx="17.2" cy="6.9" r="1.25" fill="currentColor"/></svg>',
+    tiktok: '<svg viewBox="0 0 24 24" fill="none"><path d="M13.6 3.2c.4 2.5 2 4.1 4.5 4.3v2.9c-1.7 0-3.1-.5-4.5-1.6v6.2c0 3.2-2.3 5.6-5.5 5.6-3 0-5.4-2.4-5.4-5.4 0-3.1 2.4-5.5 5.4-5.5.3 0 .6 0 .9.1v3c-.3-.1-.6-.2-.9-.2-1.4 0-2.4 1.1-2.4 2.5 0 1.5 1 2.5 2.4 2.5 1.5 0 2.5-1.1 2.5-2.7V3.2h3z" fill="currentColor"/></svg>',
+    linkedin: '<svg viewBox="0 0 24 24" fill="none"><rect x="3.1" y="3.1" width="17.8" height="17.8" rx="3.6" stroke="currentColor" stroke-width="1.7"/><path d="M7.7 10.1v6.6M7.7 7.2v.1M11.7 16.7v-6.6m0 2.5c0-1.5 1-2.6 2.4-2.6 1.5 0 2.4 1 2.4 2.8v3.9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>'
+  };
+  function platformOf(url) {
+    try {
+      const h = new URL(url).hostname.replace(/^www\./i, '');
+      const p = PLATFORMS.find(x => x.test.test(h));
+      return p ? p.id : '';
+    } catch { return ''; }
+  }
+  // a facebook url has no title to fetch: facebook.com/zorgmedia -> "zorgmedia"
+  function slugTitle(url) {
+    try {
+      const u = new URL(url);
+      const seg = u.pathname.split('/').filter(Boolean).pop() || u.hostname.replace(/^www\./i, '');
+      return decodeURIComponent(seg).replace(/[-_+]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+    } catch { return ''; }
+  }
+
+  /* ---------------- pictures ----------------
+     The order below is deliberate. Nothing in it can hang the card, and nothing in it needs a
+     key or a paid plan:
+       1. microlink's embed url is the page's own og:image, served as a bare <img> - no fetch,
+          no CORS, no key, about 0.3-0.7 s.
+       2. the page's own html through the keyless jina reader - og:image, title, description.
+          Free, about 0.5 s, and it keeps working when microlink's small daily quota is spent.
+       3. a real screenshot (mshots, then thum.io) for a page that publishes no picture.
+       4. the branded placeholder - never a blank card and never a bare letter.
+     A step that fails returns without touching a picture that already loaded. */
+
+  const MICRO = u => 'https://api.microlink.io/?url=' + encodeURIComponent(u);
+  const MICRO_IMG = u => MICRO(u) + '&embed=image.url';
+  const MSHOTS = u => 'https://s0.wp.com/mshots/v1/' + encodeURIComponent(u) + '?w=800';
+  const THUM = u => 'https://image.thum.io/get/width/800/crop/600/' + u;
+  const READERS = [u => ['https://r.jina.ai/' + u, { 'X-Return-Format': 'html' }]];
+  const RANK = { shot: 1, og: 2 };
+
+  function withTimeout(promise, ms) {
+    return new Promise((res, rej) => {
+      const t = setTimeout(() => rej(new Error('timeout')), ms);
+      promise.then(v => { clearTimeout(t); res(v); }, e => { clearTimeout(t); rej(e); });
+    });
+  }
 
   function metaAttrs(tag) {
     const out = {};
@@ -194,26 +243,13 @@
     return '';
   }
 
-  async function readPage(url) {
-    for (const read of READERS) {
-      const [u, headers] = read(url);
-      try {
-        const res = await fetch(u, { headers: headers || {}, signal: AbortSignal.timeout(14000) });
-        if (!res.ok) continue;
-        const html = await res.text();
-        if (!html || html.length < 200) continue;
-        return { title: pickTitle(html), description: pickDesc(html), image: pickOg(html, url) };
-      } catch {}
-    }
-    return null;
-  }
-
+  // resolves with {ok, w, h}; never rejects, never takes longer than ms
   function imgLoads(url, ms) {
     return new Promise(done => {
-      if (!url) return done(false);
+      if (!url) return done({ ok: false, w: 0, h: 0 });
       const im = new Image();
       let settled = false;
-      const finish = ok => { if (!settled) { settled = true; clearTimeout(timer); done(ok); } };
+      const finish = ok => { if (!settled) { settled = true; clearTimeout(timer); done({ ok, w: im.naturalWidth, h: im.naturalHeight }); } };
       const timer = setTimeout(() => finish(false), ms || 8000);
       im.onload = () => finish(im.naturalWidth > 2 && im.naturalHeight > 2);
       im.onerror = () => finish(false);
@@ -222,64 +258,157 @@
     });
   }
 
-  async function fetchMeta(url) {
-    let page = null;
-    let image = '';
+  // the page's own html: og:image, title, description. Free, keyless, 20 reads a minute.
+  async function readMeta(url) {
+    for (const read of READERS) {
+      const [u, headers] = read(url);
+      try {
+        const res = await withTimeout(fetch(u, { headers: headers || {} }), 7000);
+        if (!res || !res.ok) continue;
+        const html = await res.text();
+        if (!html || html.length < 200) continue;
+        return { title: pickTitle(html), description: pickDesc(html), image: pickOg(html, url) };
+      } catch {}
+    }
+    return null;
+  }
+
+  // title, description and picture in one request, when the card has no title yet
+  async function microMeta(url) {
     try {
-      page = await readPage(url);
-      image = (page && page.image) || '';
-      if (image && !(await imgLoads(image))) image = '';
-    } catch { image = ''; }
-    // never leave a card without a next step: a page with no picture, or a chain that throws,
-    // falls through to the screenshot service.
-    return {
-      ok: true, url, finalUrl: url,
-      title: (page && page.title) || '',
-      description: (page && page.description) || '',
-      image: image || shotSvc(url),
-      icon: '',
-      siteName: ''
-    };
+      const res = await withTimeout(fetch(MICRO(url)), 6000);
+      if (!res || !res.ok) return null;
+      const j = await res.json();
+      const d = (j && j.data) || {};
+      return {
+        title: d.title || '',
+        description: d.description || '',
+        image: (d.image && (d.image.url || d.image)) || ''
+      };
+    } catch { return null; }
+  }
+
+  function applyText(link, m) {
+    if (!m) return;
+    let changed = false;
+    if (!link.locked && m.title && (!link.title || link.title === link.host)) { link.title = m.title.trim(); changed = true; }
+    if (m.description && !link.desc) { link.desc = m.description.trim(); changed = true; }
+    if (changed) { persist(); paint(link.id); }
+  }
+
+  // only ever called with a url that just loaded; a better kind may replace a worse one
+  function setPicture(link, url, kind) {
+    const clean = safeUrl(url);
+    if (!clean) return false;
+    if (link.image === clean) return false;
+    if (link.image && (RANK[kind] || 0) <= (RANK[link.imgKind] || 0)) return false;
+    link.image = clean;
+    link.imgKind = kind;
+    link.shotAt = kind === 'shot' ? Date.now() : 0;
+    link.status = 'ready';
+    persist();
+    paint(link.id);
+    return true;
   }
 
   async function resolve(link) {
-    link.status = 'loading';
-    try {
-      const m = await fetchMeta(link.url);
-      if (!link.locked) link.title = (m.title || '').trim() || hostOf(link.url);
-      link.image = m.image ? safeUrl(m.image) : '';
-      // a screenshot is the fallback, not the final word: re-check it once a day so a page that
-      // later publishes its own picture is picked up without the person doing anything.
-      link.shotAt = (link.image && link.image.indexOf('mshots') >= 0) ? Date.now() : 0;
-      link.icon = m.icon ? safeUrl(m.icon) : '';
-      link.desc = (m.description || '').trim();
-      link.site = (m.siteName || '').trim();
-      link.status = 'ready';
-      link.tries = 0;
-    } catch {
-      link.title = link.title || hostOf(link.url);
-      link.status = 'partial';
-      link.tries = (link.tries || 0) + 1;
-    }
-    persist(); paint(link.id);
+    if (!link || link._busy) return;
+    if (!state.links.some(x => x.id === link.id)) return;
+    link._busy = true;
+    if (!link.image) link.status = 'loading';
+    paint(link.id);
 
-    // a screenshot service answers with a placeholder while it renders: ask again until the real shot lands
-    if (link.image && link.image.indexOf('mshots') >= 0 && !link._shotRetry) {
-      link._shotRetry = true;
-      shotRetry(link, 0);
+    // hosts that block every preview service: no picture exists, so do not waste a request
+    const plat = platformOf(link.url);
+    if (plat) {
+      link.platform = plat;
+      if (!link.title) {
+        const m = await microMeta(link.url);          // title only; these pages carry no picture
+        if (m) applyText(link, m);
+      }
+      if (!link.title) link.title = slugTitle(link.url) || hostOf(link.url);
+      link._busy = false;
+      link.status = 'ready';
+      persist();
+      paint(link.id);
+      return;
     }
+
+    let read = false;          // did any service manage to read the page at all?
+    const jobs = [];
+
+    // a) the page's own picture, as a bare image
+    jobs.push((async () => {
+      const u = MICRO_IMG(link.url);
+      const r = await imgLoads(u, 9000);
+      if (r.ok) { read = true; setPicture(link, u, 'og'); }
+    })());
+
+    // b) the page html: picture, title, description
+    jobs.push((async () => {
+      const m = await readMeta(link.url);
+      if (!m) return;
+      read = true;
+      applyText(link, m);
+      if (m.image) {
+        const r = await imgLoads(m.image, 7000);
+        if (r.ok) setPicture(link, m.image, 'og');
+      }
+    })());
+
+    // c) one microlink call for title + description when the card has neither
+    jobs.push((async () => {
+      if (link.locked || (link.title && link.desc)) return;
+      const m = await microMeta(link.url);
+      if (!m) return;
+      read = true;
+      applyText(link, m);
+      if (m.image && !link.image) {
+        const r = await imgLoads(m.image, 7000);
+        if (r.ok) setPicture(link, m.image, 'og');
+      }
+    })());
+
+    await Promise.allSettled(jobs);
+
+    // one more try at the page's own picture before falling back to a screenshot:
+    // the readers are rate limited and a burst of links can push one out.
+    if (!link.image && read) {
+      await new Promise(r => setTimeout(r, 2500));
+      const m = await readMeta(link.url);
+      if (m && m.image) {
+        const r = await imgLoads(m.image, 7000);
+        if (r.ok) setPicture(link, m.image, 'og');
+      }
+    }
+
+    // d) a page that publishes no picture: a real screenshot, never a thumbnail.
+    //    If nothing could read the page at all, the link is probably dead and a screenshot
+    //    would only be the browser's error page - the branded placeholder is better.
+    if (!link.image && read) {
+      for (const u of [MSHOTS(link.url), THUM(link.url)]) {
+        const r = await imgLoads(u, 9000);
+        if (r.ok && r.w >= 500) { setPicture(link, u, 'shot'); break; }
+      }
+    }
+
+    link._busy = false;
+    link.tries = (link.tries || 0) + 1;
+    if (!link.image) link.status = 'partial';
+    if (!link.locked && !link.title) link.title = hostOf(link.url);
+    persist();
+    paint(link.id);
   }
 
-  function shotRetry(link, n) {
-    if (n >= 3) return;
-    setTimeout(() => {
-      if (!state.links.some(x => x.id === link.id)) return;
-      const el = $(`.card[data-id="${link.id}"] img.shot`);
-      if (el && el.naturalWidth > 500) return;          // the real shot arrived, stop asking
-      link.image = link.image.split('&r=')[0] + '&r=' + Date.now();
-      persist(); paint(link.id);
-      shotRetry(link, n + 1);
-    }, 8000 + n * 4000);
+  // the card's own retry control: one tap, no page reload, nothing else on the screen is lost
+  function retryLink(link) {
+    if (!link) return;
+    link._busy = false;
+    link._autoRetried = false;
+    link._imgKey = null;
+    link.tries = 0;
+    toast('بنجيب الصورة تاني…');
+    resolve(link);
   }
 
   /* ---------------- add ---------------- */
@@ -328,9 +457,19 @@
       <a class="cover" href="${escapeAttr(safeUrl(l.url))}" target="_blank" rel="noopener noreferrer">
         <img class="shot" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">
         <div class="cover-fb">
-          <div class="mono"><span class="mono-l"></span><img class="fb-ico" alt="" referrerpolicy="no-referrer"></div>
+          <svg class="fb-art" viewBox="0 0 300 170" preserveAspectRatio="none" aria-hidden="true">
+            <g fill="none" stroke="#FF6A2B" stroke-width="0.8" stroke-opacity="0.30">
+              <path d="M28 -6 V58 H122 V86"/><path d="M78 -6 V44 H128 V86"/><path d="M150 -6 V66 H134 V86"/>
+              <path d="M222 -6 V50 H140 V86"/><path d="M272 -6 V68 H148 V86"/>
+            </g>
+            <circle cx="133" cy="88" r="1.9" fill="#FFC0A0"/>
+            <circle cx="133" cy="88" r="9" fill="none" stroke="#FF6A2B" stroke-opacity="0.38" stroke-width="0.8"/>
+          </svg>
+          <div class="fb-mark" aria-hidden="true"></div>
+          <div class="fb-name"></div>
           <div class="fb-host"></div>
         </div>
+        <button class="cover-retry" type="button" aria-label="جرّب تجيب الصورة تاني" title="جرّب تاني" hidden><svg viewBox="0 0 24 24" fill="none"><path d="M20 12a8 8 0 1 1-2.3-5.6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M20 4v4.5h-4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
         <span class="chip"><img alt="" referrerpolicy="no-referrer"><span></span></span>
       </a>
       <div class="body">
@@ -361,42 +500,47 @@
     $('.time', el).textContent = timeAgo(l.ts);
     $('.host-sm', el).textContent = shortHost(l.host);
     $('.fb-host', el).textContent = shortHost(l.host);
-    $('.mono-l', el).textContent = (l.host || '?').charAt(0).toUpperCase();
+    $('.fb-name', el).textContent = (l.title || '').trim() || shortHost(l.host);
+    const markEl = $('.fb-mark', el);
+    const mark = MARKS[l.platform || platformOf(l.url)] || '';
+    if (markEl.innerHTML !== mark) markEl.innerHTML = mark;
+    el.classList.toggle('has-mark', !!mark);
 
     const shot = $('.shot', el);
     const fb = $('.cover-fb', el);
-    const fico = $('.fb-ico', el);
-    const mono = $('.mono', el);
+    const retryBtn = $('.cover-retry', el);
 
     const key = (l.image || '') + '|' + l.url;
     if (l._imgKey !== key) {
       l._imgKey = key;
-      const attempts = [l.image, shotSvc(l.url)].filter((v, i, a) => v && a.indexOf(v) === i);
-      let k = 0;
-      const tile = () => {
+      if (l.image) {
+        shot.style.display = '';
+        shot.classList.remove('on');
+        shot.onload = () => {
+          shot.classList.add('on');
+          fb.style.display = 'none';
+          retryBtn.hidden = true;
+          el.classList.remove('loading');
+        };
+        shot.onerror = () => {
+          // a stored picture that will not load on this device: keep it, try the chain once more
+          shot.classList.remove('on');
+          shot.style.display = 'none';
+          fb.style.display = 'grid';
+          retryBtn.hidden = false;
+          if (!l._autoRetried) { l._autoRetried = true; resolve(l); }
+        };
+        shot.src = l.image;
+      } else {
+        shot.classList.remove('on');
         shot.style.display = 'none';
         fb.style.display = 'grid';
-        const fav = faviconSvc(l.host);
-        if (fico.getAttribute('src') !== fav) {
-          fico.onload = () => { fico.style.display = 'block'; mono.classList.add('has-ico'); };
-          fico.onerror = () => { fico.style.display = 'none'; mono.classList.remove('has-ico'); };
-          fico.src = fav;
-        }
-      };
-      const next = () => {
-        if (k < attempts.length) {
-          shot.style.display = '';
-          shot.classList.remove('on');
-          shot.src = attempts[k++];
-        } else tile();
-      };
-      shot.onload = () => { shot.classList.add('on'); fb.style.display = 'none'; };
-      shot.onerror = next;
-      fb.style.display = 'none';
-      next();
+        // a platform cover is a finished state: there is no picture to retry for
+        retryBtn.hidden = !!l.platform && !!l.title;
+      }
     }
 
-    el.classList.toggle('noimg', !l.image);
+    el.classList.remove('noimg');
     el.classList.toggle('pinned', !!l.pinned);
     const pinBtn = $('.pin', el);
     pinBtn.title = l.pinned ? 'شيل التثبيت' : 'ثبّت فوق';
@@ -415,6 +559,17 @@
       }
     } else chipImg.style.display = 'none';
   }
+
+  // the retry control on a cover: one tap re-runs the chain for that card only
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('.cover-retry');
+    if (!b) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const el = b.closest('.card');
+    const l = el && state.links.find(x => x.id === el.dataset.id);
+    if (l) retryLink(l);
+  }, true);
 
   function paint(id, pulse) {
     const l = state.links.find(x => x.id === id);
@@ -849,26 +1004,16 @@
 
   /* ---------------- boot ---------------- */
   load();
-  // repair on every open: a favicon or an empty tile is not a preview, so look again
+  // on every open: fill what has no picture, and re-check a screenshot once a day.
+  // a picture that already works is never cleared - a failed lookup may not overwrite it.
   (function repairImages() {
-    let changed = false;
-    let version = null;
-    try { version = localStorage.getItem(META_KEY); } catch {}
     state.links.forEach(l => {
-      if (version !== META_V) { l.image = ''; l.tries = 0; changed = true; }
-      if (!isRealImage(l.image)) {
-        if (l.image) { l.image = ''; changed = true; }
-        l.tries = 0;
-        if (l.status !== 'loading') l.status = 'loading';
-      }
-      if (l.image && l.image.indexOf('mshots') >= 0) {
-        l._shotRetry = false;
-        if (!l.shotAt) { l.shotAt = Date.now(); changed = true; }
-        else if (Date.now() - l.shotAt > 864e5) { l.image = ''; l.status = 'loading'; l.shotAt = 0; changed = true; }
+      if (!isRealImage(l.image)) { l.image = ''; l.imgKind = ''; l.status = 'loading'; }
+      if (l.image && l.imgKind === 'shot' && l.shotAt && Date.now() - l.shotAt > 864e5) {
+        l.status = 'loading';          // stale screenshot: look again, but keep showing it meanwhile
+        l.stale = true;
       }
     });
-    if (version !== META_V) { try { localStorage.setItem(META_KEY, META_V); } catch {} changed = true; }
-    if (changed) persist();
   })();
 
   wire();
@@ -888,8 +1033,8 @@
 
   window.addEventListener('load', () => {
     const todo = state.links
-      .filter(l => l.status === 'loading' || !isRealImage(l.image))
+      .filter(l => l.status === 'loading' || l.stale || !isRealImage(l.image))
       .slice(0, 12);
-    todo.forEach(l => { l.tries = (l.tries || 0) + 1; resolve(l); });
+    todo.forEach(l => { l.stale = false; resolve(l); });
   });
 })();
