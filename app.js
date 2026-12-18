@@ -9,6 +9,19 @@
   const LAYOUTS = ['grid', 'wide', 'line'];
   const LAYOUT_NAMES = { grid: 'اتنين جنب بعض', wide: 'عريض', line: 'سطر' };
   const MAX = 400;
+  // Bump this when the image chain changes: every stored picture is looked up once more.
+  const META_KEY = 'link.meta.v';
+  const META_V = '2';
+
+  // A stored value only counts as a picture if it came from the page itself or a screenshot
+  // service. A favicon or a letter tile is not a preview, so it is never kept: the chain runs
+  // again on the next load instead of leaving the card empty forever.
+  function isRealImage(u) {
+    if (!u || typeof u !== 'string') return false;
+    if (!/^https?:|^data:image\//i.test(u)) return false;
+    if (/favicon\.ico|\/favicon|s2\/favicons|faviconV2|google\.com\/s2/i.test(u)) return false;
+    return true;
+  }
 
   const state = { links: [] };
 
@@ -210,9 +223,15 @@
   }
 
   async function fetchMeta(url) {
-    const page = await readPage(url);
-    let image = (page && page.image) || '';
-    if (image && !(await imgLoads(image))) image = '';
+    let page = null;
+    let image = '';
+    try {
+      page = await readPage(url);
+      image = (page && page.image) || '';
+      if (image && !(await imgLoads(image))) image = '';
+    } catch { image = ''; }
+    // never leave a card without a next step: a page with no picture, or a chain that throws,
+    // falls through to the screenshot service.
     return {
       ok: true, url, finalUrl: url,
       title: (page && page.title) || '',
@@ -827,6 +846,24 @@
 
   /* ---------------- boot ---------------- */
   load();
+  // repair on every open: a favicon or an empty tile is not a preview, so look again
+  (function repairImages() {
+    let changed = false;
+    let version = null;
+    try { version = localStorage.getItem(META_KEY); } catch {}
+    state.links.forEach(l => {
+      if (version !== META_V) { l.image = ''; l.tries = 0; changed = true; }
+      if (!isRealImage(l.image)) {
+        if (l.image) { l.image = ''; changed = true; }
+        l.tries = 0;
+        if (l.status !== 'loading') l.status = 'loading';
+      }
+      if (l.image && l.image.indexOf('mshots') >= 0) l._shotRetry = false;
+    });
+    if (version !== META_V) { try { localStorage.setItem(META_KEY, META_V); } catch {} changed = true; }
+    if (changed) persist();
+  })();
+
   wire();
   setLayout(getLayout(), true);
   render();
@@ -844,7 +881,7 @@
 
   window.addEventListener('load', () => {
     const todo = state.links
-      .filter(l => l.status === 'loading' || (!l.image && (l.tries || 0) < 4))
+      .filter(l => l.status === 'loading' || !isRealImage(l.image))
       .slice(0, 12);
     todo.forEach(l => { l.tries = (l.tries || 0) + 1; resolve(l); });
   });
