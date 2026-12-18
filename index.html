@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>link — لينكاتك في مكان واحد</title>
+<meta name="theme-color" content="#0A0A0B">
+<meta name="description" content="احفظ لينكاتك، شوف صورة كل موقع، وطلّع QR من أي لينك.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="aurora" aria-hidden="true"></div>
+<div class="grain" aria-hidden="true"></div>
+
+<header class="top">
+  <a class="brand" href="./" aria-label="link">
+    <svg class="mark" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <path d="M13.2 18.8a4.6 4.6 0 0 0 6.5 0l4.1-4.1a4.6 4.6 0 0 0-6.5-6.5l-1.6 1.6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+      <path d="M18.8 13.2a4.6 4.6 0 0 0-6.5 0l-4.1 4.1a4.6 4.6 0 0 0 6.5 6.5l1.6-1.6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+    </svg>
+    <span class="word">link</span>
+  </a>
+
+  <nav class="tabs" role="tablist" aria-label="الأقسام">
+    <button class="tab is-on" data-view="links" role="tab" aria-selected="true">لينكاتي</button>
+    <button class="tab" data-view="qr" role="tab" aria-selected="false">QR</button>
+  </nav>
+</header>
+
+<main>
+  <!-- ============ links ============ -->
+  <section class="view" data-view="links">
+    <div class="hero">
+      <h1>لينكاتك في مكان واحد</h1>
+      <p>الصق أي لينك، وهنجيب صورة الموقع واسمه، وتطلّع منه QR في ثانية.</p>
+    </div>
+
+    <form class="composer" id="addForm" autocomplete="off" novalidate>
+      <svg class="c-ic" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M10 13.9a4 4 0 0 0 5.7 0l2.6-2.6a4 4 0 0 0-5.7-5.7l-1 1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+        <path d="M14 10.1a4 4 0 0 0-5.7 0l-2.6 2.6a4 4 0 0 0 5.7 5.7l1-1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>
+      <input id="urlInput" type="text" inputmode="url" placeholder="الصق اللينك هنا…" aria-label="اللينك" spellcheck="false">
+      <button type="submit" id="addBtn">أضف</button>
+    </form>
+
+    <div class="listhead">
+      <h2>لينكاتك <span class="count" id="count">0</span></h2>
+      <label class="search" id="searchWrap" hidden>
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <input id="search" placeholder="دوّر في لينكاتك…" aria-label="بحث">
+      </label>
+    </div>
+
+    <div class="grid" id="grid"></div>
+
+    <div class="empty" id="empty">
+      <div class="empty-mark">
+        <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+          <path d="M13.2 18.8a4.6 4.6 0 0 0 6.5 0l4.1-4.1a4.6 4.6 0 0 0-6.5-6.5l-1.6 1.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          <path d="M18.8 13.2a4.6 4.6 0 0 0-6.5 0l-4.1 4.1a4.6 4.6 0 0 0 6.5 6.5l1.6-1.6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <h3>لسّه مفيش لينكات</h3>
+      <p>الصق أول لينك فوق، وهيتحفظ هنا مع صورة الموقع.</p>
+    </div>
+  </section>
+
+  <!-- ============ qr ============ -->
+  <section class="view" data-view="qr" hidden>
+    <div class="hero">
+      <h1>QR من أي لينك</h1>
+      <p>الصق اللينك والكود بيتعمل على طول، نزّله صورة أو اعرضه من الموبايل.</p>
+    </div>
+
+    <div class="qr-panel">
+      <form class="composer" id="qrForm" autocomplete="off" novalidate>
+        <svg class="c-ic" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="4" y="4" width="6.5" height="6.5" rx="1.4" stroke="currentColor" stroke-width="1.8"/>
+          <rect x="13.5" y="4" width="6.5" height="6.5" rx="1.4" stroke="currentColor" stroke-width="1.8"/>
+          <rect x="4" y="13.5" width="6.5" height="6.5" rx="1.4" stroke="currentColor" stroke-width="1.8"/>
+          <path d="M13.5 13.5h3v3h-3zM19 19h1v1h-1z" fill="currentColor"/>
+        </svg>
+        <input id="qrInput" type="text" inputmode="url" placeholder="الصق اللينك هنا…" aria-label="اللينك" spellcheck="false">
+        <button type="submit" id="qrBtn">اعمل QR</button>
+      </form>
+
+      <div class="qr-stage" id="qrStage">
+        <div class="qr-idle" id="qrIdle">
+          <div class="qr-ghost" aria-hidden="true">
+            <span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span>
+            <span></span><span></span><span></span><span></span>
+          </div>
+          <p>الكود هيظهر هنا</p>
+        </div>
+
+        <div class="qr-result" id="qrResult" hidden>
+          <div class="qr-frame"><canvas id="qrCanvas"></canvas></div>
+          <div class="qr-info">
+            <div class="qr-host" id="qrHost"></div>
+            <div class="qr-url" id="qrUrl"></div>
+          </div>
+          <div class="qr-acts">
+            <button class="primary" id="qrDownload" type="button">نزّل الصورة</button>
+            <button class="ghost" id="qrCopy" type="button">انسخ اللينك</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">link · أداة من <span>ZORG</span></footer>
+
+<!-- ============ sheet ============ -->
+<div class="sheet" id="sheet" hidden>
+  <div class="sheet-bg" data-close="1"></div>
+  <div class="sheet-card" role="dialog" aria-modal="true" aria-label="QR">
+    <button class="sheet-x" data-close="1" aria-label="اقفل">
+      <svg viewBox="0 0 24 24" fill="none"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+    <div class="sheet-host" id="sheetHost"></div>
+    <div class="sheet-title" id="sheetTitle"></div>
+    <div class="sheet-qr"><canvas id="sheetCanvas"></canvas></div>
+    <div class="sheet-url" id="sheetUrl"></div>
+    <div class="sheet-acts">
+      <button class="primary" id="sheetDownload" type="button">نزّل الصورة</button>
+      <button class="ghost" id="sheetCopy" type="button">انسخ</button>
+      <a class="ghost" id="sheetOpen" target="_blank" rel="noopener noreferrer">افتح</a>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden>
+  <span id="toastText"></span>
+  <button id="toastAct" hidden></button>
+</div>
+
+<script src="vendor/qrcode.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
