@@ -11,7 +11,7 @@
   const MAX = 400;
   // Bump this when the image chain changes: every stored picture is looked up once more.
   const META_KEY = 'link.meta.v';
-  const META_V = '2';
+  const META_V = '3';
 
   // A stored value only counts as a picture if it came from the page itself or a screenshot
   // service. A favicon or a letter tile is not a preview, so it is never kept: the chain runs
