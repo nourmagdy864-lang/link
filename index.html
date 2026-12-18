@@ -10,14 +10,14 @@
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="manifest" href="manifest.webmanifest?v=7">
+<link rel="manifest" href="manifest.webmanifest?v=9">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="لينكات">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=7">
+<link rel="stylesheet" href="app.css?v=9">
 </head>
 <body>
 <canvas class="bgfx" id="bgfx" aria-hidden="true"></canvas>
@@ -70,6 +70,8 @@
           <button type="button" data-act="export-json">تصدير نسخة (JSON)</button>
           <button type="button" data-act="export-txt">تصدير قائمة لينكات (TXT)</button>
           <button type="button" data-act="import">استيراد ملف</button>
+          <div class="menu-sep"></div>
+          <button type="button" data-act="restore">رجّع المواقع اللي شلتها</button>
         </div>
       </div>
       <label class="search" id="searchWrap" hidden>
@@ -150,7 +152,7 @@
   </section>
 </main>
 
-<footer class="foot">links <span class="foot-ver" title="نسخة البيلد">v7</span> · <a class="foot-link" href="https://nourmagdy864-lang.github.io/zorg-portfolio/" target="_blank" rel="noopener noreferrer">أداة من <span>ZORG</span></a></footer>
+<footer class="foot">links <span class="foot-ver" title="نسخة البيلد">v9</span> · <a class="foot-link" href="https://nourmagdy864-lang.github.io/zorg-portfolio/" target="_blank" rel="noopener noreferrer">أداة من <span>ZORG</span></a></footer>
 
 <!-- ============ sheet ============ -->
 <div class="sheet" id="sheet" hidden>
@@ -177,9 +179,9 @@
   <button id="toastAct" hidden></button>
 </div>
 
-<script src="vendor/qrcode.js?v=7"></script>
-<script src="bg.js?v=7"></script>
-<script src="qr-tpl.js?v=7"></script>
-<script src="app.js?v=7"></script>
+<script src="vendor/qrcode.js?v=9"></script>
+<script src="bg.js?v=9"></script>
+<script src="qr-tpl.js?v=9"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>

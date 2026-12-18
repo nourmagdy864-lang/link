@@ -6,6 +6,7 @@
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const KEY = 'link.v1';
   const LAYOUT_KEY = 'link.layout.v1';
+  const DISMISS_KEY = 'link.dismissed.v1';
   const LAYOUTS = ['grid', 'wide', 'line'];
   const LAYOUT_NAMES = { grid: 'اتنين جنب بعض', wide: 'عريض', line: 'سطر' };
   const MAX = 400;
@@ -36,6 +37,8 @@
     { host: 'bariq-dental-demo.surge.sh', path: '', title: 'عيادة بريق للأسنان — ديمو', cover: 'covers/bariq.jpg' },
     { host: 'smile-care-demo-eg.surge.sh', path: '', title: 'عيادة سمايل كير — ديمو', cover: 'covers/smile-care.jpg' },
     { host: 'nourmagdy864-lang.github.io', path: '/zorg-os/tour/linguini', title: 'مطبخ لينجويني — جولة 3D', cover: 'covers/linguini.jpg' },
+    { host: 'nourmagdy864-lang.github.io', path: '/zorg-os/tour/clinic', title: 'عيادة سمارت دنت — جولة 3D', cover: 'covers/clinic.jpg' },
+    { host: 'nourmagdy864-lang.github.io', path: '/zorg-os/tour/gym', title: 'فورمة جيم — جولة 3D', cover: 'covers/gym.jpg' },
     { host: 'nourmagdy864-lang.github.io', path: '/zorg-portfolio', title: 'بورتفوليو ZORG', cover: 'covers/zorg-portfolio.jpg' },
     { host: 'nourmagdy864-lang.github.io', path: '/zorg-site', title: 'موقع ZORG ميديا', cover: 'covers/zorg-site.jpg' },
     { host: 'nourmagdy864-lang.github.io', path: '/zorg-os', title: 'ZORG OS — المكتب الافتراضي', cover: 'covers/zorg-os.jpg' }
@@ -61,6 +64,33 @@
   }
   function persist() {
     try { localStorage.setItem(KEY, JSON.stringify(state.links.slice(0, MAX))); } catch {}
+  }
+
+  // A link he deleted on purpose must stay deleted. mergeDefaults tops the list up with our own
+  // sites on every open, so without this list a deleted site walks straight back in and the
+  // delete looks like it never saved. Only an explicit "رجّع المواقع" in the menu clears it.
+  function getDismissed() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(DISMISS_KEY) || '[]');
+      return Array.isArray(raw) ? raw.filter(x => typeof x === 'string') : [];
+    } catch { return []; }
+  }
+  function setDismissed(list) {
+    try { localStorage.setItem(DISMISS_KEY, JSON.stringify(list.slice(-100))); } catch {}
+  }
+  function isSeedUrl(url) {
+    const c = canon(url);
+    return SITES.some(s => canon(siteUrl(s)) === c);
+  }
+  function dismiss(url) {
+    if (!isSeedUrl(url)) return;              // only the seeded sites can come back
+    const c = canon(url), list = getDismissed();
+    if (!list.some(x => canon(x) === c)) { list.push(c); setDismissed(list); }
+  }
+  function undismiss(url) {
+    const c = canon(url), list = getDismissed();
+    const next = list.filter(x => canon(x) !== c);
+    if (next.length !== list.length) setDismissed(next);
   }
 
   /* ---------------- card layout ---------------- */
@@ -958,6 +988,7 @@
       added++;
     }
     state.links.sort((a, b) => b.ts - a.ts);
+    incoming.forEach(raw => { const u = extractUrl(raw.url); if (u) undismiss(u); });
     persist(); render();
     state.links.filter(l => l.status === 'loading').forEach(resolve);
     toast(added ? `تم استيراد ${added} لينك` : 'اللينكات دي موجودة عندك بالفعل');
@@ -1032,6 +1063,7 @@
       if (act === 'export-json') exportJson();
       if (act === 'export-txt') exportTxt();
       if (act === 'import') $('#fileInput').click();
+      if (act === 'restore') restoreDefaults();
     });
     $('#fileInput').addEventListener('change', e => {
       const f = e.target.files && e.target.files[0];
@@ -1108,21 +1140,33 @@
     const i = state.links.findIndex(l => l.id === id);
     if (i < 0) return;
     const [gone] = state.links.splice(i, 1);
+    dismiss(gone.url);                 // so the boot top-up cannot bring it back
     persist(); render();
     toast('اللينك اتشال', 'رجّعه', () => {
+      undismiss(gone.url);
       state.links.splice(i, 0, gone);
       persist(); render();
     });
+  }
+
+  // the one way a deleted site comes back: he asks for it
+  function restoreDefaults() {
+    setDismissed([]);
+    const added = mergeDefaults();
+    persist(); render();
+    toast(added ? 'رجّعت ' + added + ' من مواقعك' : 'كل المواقع موجودة');
   }
 
   // top the list up with our own sites: one he does not have is added with its cover and its
   // name; one he has is left exactly as it is - never duplicated, never renamed over him.
   function mergeDefaults() {
     const have = new Set(state.links.map(l => canon(l.url)));
+    const gone = new Set(getDismissed().map(canon));   // he deleted these: never seed them again
     let added = 0;
     SITES.forEach((s, i) => {
       const url = siteUrl(s);
       if (have.has(canon(url))) return;
+      if (gone.has(canon(url))) return;
       state.links.push({
         id: uid(), url, host: hostOf(url), title: s.title, locked: true,
         image: new URL(s.cover, location.href).href, imgKind: 'bundle',
